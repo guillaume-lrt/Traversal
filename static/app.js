@@ -3212,7 +3212,8 @@ function drawBoardContinuous(W, H, pInfo, canFinishSelected, finishActionSelecte
 
   // Coordinate labels along camera-facing edges
   ctx.fillStyle = theme.coordColor;
-  ctx.font = `600 10.5px ${theme.fontMono}`;
+  const coordFontSize = clamp(cam.baseScale * 0.24, 7.5, 10.5);
+  ctx.font = `600 ${coordFontSize.toFixed(1)}px ${theme.fontMono}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -3368,12 +3369,16 @@ function decorateCellTop(r, c, poly, topCenter, radius, pInfo, is3D = true, cam 
       anchorCorner = poly[i];
     }
   }
-  const labelX = anchorCorner.x * 0.55 + topCenter.x * 0.45;
-  const labelY = anchorCorner.y * 0.55 + topCenter.y * 0.45;
+  const digitScale = clamp(radius / 17.5, 0.48, 1.0);
+  const drawW = 16 * digitScale;
+  const drawH = 14 * digitScale;
+  const cornerBias = 0.55 + (1 - digitScale) * 0.14;
+  const labelX = anchorCorner.x * cornerBias + topCenter.x * (1 - cornerBias);
+  const labelY = anchorCorner.y * cornerBias + topCenter.y * (1 - cornerBias);
   const activeCol = elevationColor(relH);
   const useDarkDigit = !analyticsActive && (typeof activeCol.darkText === "boolean" ? activeCol.darkText : relH >= 6);
   const hSprite = getHeightDigitSprite(rawH, useDarkDigit, hc);
-  ctx.drawImage(hSprite, labelX - 8, labelY - 7, 16, 14);
+  ctx.drawImage(hSprite, labelX - drawW * 0.5, labelY - drawH * 0.5, drawW, drawH);
 
   const pieceOnSquare = _pieceGrid[idx];
   const ownerPl = _pieceOwnerGrid[idx];
@@ -3713,8 +3718,9 @@ function drawPieceShape2D(cx, cy, radius, player, pc, isSelected) {
   }
   ctx.restore();
 
+  const pieceFontSize = Math.max(7.5, Math.min(16, Math.round(radius * 0.65 * 2) / 2));
   ctx.fillStyle = pt.labelFill;
-  ctx.font = `800 ${Math.max(10, Math.round(radius * 0.65))}px ${theme.fontSans}`;
+  ctx.font = `800 ${pieceFontSize}px ${theme.fontSans}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(PIECE_SHORT[pc.piece_idx], cx, cy);
@@ -3725,11 +3731,12 @@ function drawPieceShape2D(cx, cy, radius, player, pc, isSelected) {
 function drawPieceLabel(cx, cy, pieceIdx, radius) {
   const theme = getCanvasTheme();
   const pt = theme.pieces;
+  const pieceFontSize = Math.max(7.5, Math.min(16, Math.round(radius * 0.65 * 2) / 2));
   ctx.save();
   ctx.fillStyle = pt.labelFill;
   ctx.strokeStyle = pt.labelStroke;
   ctx.lineWidth = 2.4;
-  ctx.font = `800 ${Math.max(10, Math.round(radius * 0.65))}px ${theme.fontSans}`;
+  ctx.font = `800 ${pieceFontSize}px ${theme.fontSans}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.strokeText(PIECE_SHORT[pieceIdx], cx, cy);
@@ -4275,17 +4282,113 @@ if (modeSelectBtn) modeSelectBtn.addEventListener("click", () => setInteractionM
 if (modeRotateBtn) modeRotateBtn.addEventListener("click", () => setInteractionMode("rotate"));
 if (modePanBtn) modePanBtn.addEventListener("click", () => setInteractionMode("pan"));
 
+const PANEL_LAYOUT_STORAGE_KEY = "traversal_panel_layout_v1";
+const COLLAPSED_CARDS_STORAGE_KEY = "traversal_collapsed_cards_v1";
+
+let panelLayout = {
+  leftW: null,
+  rightW: null,
+  leftCollapsed: false,
+  rightCollapsed: false,
+};
+
+function isMobileDrawerViewport() {
+  return window.innerWidth <= 1120;
+}
+
+function loadPanelLayout() {
+  try {
+    const raw = safeStorageGet(typeof localStorage !== "undefined" ? localStorage : null, PANEL_LAYOUT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        panelLayout.leftW = typeof parsed.leftW === "number" && isFinite(parsed.leftW) ? parsed.leftW : null;
+        panelLayout.rightW = typeof parsed.rightW === "number" && isFinite(parsed.rightW) ? parsed.rightW : null;
+        panelLayout.leftCollapsed = Boolean(parsed.leftCollapsed);
+        panelLayout.rightCollapsed = Boolean(parsed.rightCollapsed);
+      }
+    }
+  } catch (_) {}
+}
+
+function savePanelLayout() {
+  safeStorageSet(
+    typeof localStorage !== "undefined" ? localStorage : null,
+    PANEL_LAYOUT_STORAGE_KEY,
+    JSON.stringify(panelLayout)
+  );
+}
+
+function clampPanelWidth(side, requestedW) {
+  const minW = side === "left" ? 195 : 205;
+  const otherSide = side === "left" ? "right" : "left";
+  const otherCollapsed = otherSide === "left" ? panelLayout.leftCollapsed : panelLayout.rightCollapsed;
+  let otherW = 0;
+  if (!otherCollapsed) {
+    const otherCustom = otherSide === "left" ? panelLayout.leftW : panelLayout.rightW;
+    if (otherCustom !== null && isFinite(otherCustom)) {
+      otherW = otherCustom;
+    } else {
+      const otherEl = document.getElementById(otherSide === "left" ? "leftSidebar" : "rightSidebar");
+      otherW = otherEl ? otherEl.getBoundingClientRect().width : (otherSide === "left" ? 286 : 312);
+    }
+  }
+  const maxForStage = Math.max(minW, (window.innerWidth || 1200) - 340 - otherW - 2);
+  const maxW = Math.min(440, maxForStage);
+  return Math.round(clamp(requestedW, minW, maxW));
+}
+
+function syncPanelToggleButtons() {
+  const left = document.getElementById("leftSidebar");
+  const right = document.getElementById("rightSidebar");
+  const lBtn = document.getElementById("toggleLeftDrawerBtn");
+  const rBtn = document.getElementById("toggleRightDrawerBtn");
+  const mobile = isMobileDrawerViewport();
+  const leftActive = mobile ? Boolean(left && left.classList.contains("drawer-open")) : !panelLayout.leftCollapsed;
+  const rightActive = mobile ? Boolean(right && right.classList.contains("drawer-open")) : !panelLayout.rightCollapsed;
+  if (lBtn) {
+    lBtn.classList.toggle("active-toggle", leftActive);
+    lBtn.setAttribute("aria-pressed", leftActive ? "true" : "false");
+  }
+  if (rBtn) {
+    rBtn.classList.toggle("active-toggle", rightActive);
+    rBtn.setAttribute("aria-pressed", rightActive ? "true" : "false");
+  }
+}
+
+function applyDesktopPanelLayout() {
+  const workspace = document.getElementById("gameWorkspace");
+  document.body.classList.toggle("panel-left-collapsed", panelLayout.leftCollapsed);
+  document.body.classList.toggle("panel-right-collapsed", panelLayout.rightCollapsed);
+
+  if (workspace) {
+    if (panelLayout.leftW !== null && isFinite(panelLayout.leftW)) {
+      const clampedL = clampPanelWidth("left", panelLayout.leftW);
+      workspace.style.setProperty("--left-panel-w", `${clampedL}px`);
+    } else {
+      workspace.style.removeProperty("--left-panel-w");
+    }
+    if (panelLayout.rightW !== null && isFinite(panelLayout.rightW)) {
+      const clampedR = clampPanelWidth("right", panelLayout.rightW);
+      workspace.style.setProperty("--right-panel-w", `${clampedR}px`);
+    } else {
+      workspace.style.removeProperty("--right-panel-w");
+    }
+  }
+
+  syncPanelToggleButtons();
+  invalidateCanvasSize();
+  requestAnimationFrame(() => drawBoard());
+}
+
 function closeMobileDrawers() {
   const left = document.getElementById("leftSidebar");
   const right = document.getElementById("rightSidebar");
   const backdrop = document.getElementById("mobileDrawerBackdrop");
-  const lBtn = document.getElementById("toggleLeftDrawerBtn");
-  const rBtn = document.getElementById("toggleRightDrawerBtn");
   if (left) left.classList.remove("drawer-open");
   if (right) right.classList.remove("drawer-open");
   if (backdrop) backdrop.classList.remove("open");
-  if (lBtn) lBtn.classList.remove("active-toggle");
-  if (rBtn) rBtn.classList.remove("active-toggle");
+  syncPanelToggleButtons();
 }
 
 function toggleMobileDrawer(side) {
@@ -4296,17 +4399,144 @@ function toggleMobileDrawer(side) {
     target.classList.add("drawer-open");
     const backdrop = document.getElementById("mobileDrawerBackdrop");
     if (backdrop) backdrop.classList.add("open");
-    const btn = document.getElementById(side === "left" ? "toggleLeftDrawerBtn" : "toggleRightDrawerBtn");
-    if (btn) btn.classList.add("active-toggle");
   }
+  syncPanelToggleButtons();
 }
 
 const leftDrawerBtn = document.getElementById("toggleLeftDrawerBtn");
 const rightDrawerBtn = document.getElementById("toggleRightDrawerBtn");
 const drawerBackdrop = document.getElementById("mobileDrawerBackdrop");
-if (leftDrawerBtn) leftDrawerBtn.addEventListener("click", () => toggleMobileDrawer("left"));
-if (rightDrawerBtn) rightDrawerBtn.addEventListener("click", () => toggleMobileDrawer("right"));
+if (leftDrawerBtn) {
+  leftDrawerBtn.addEventListener("click", () => {
+    if (isMobileDrawerViewport()) {
+      toggleMobileDrawer("left");
+    } else {
+      panelLayout.leftCollapsed = !panelLayout.leftCollapsed;
+      savePanelLayout();
+      applyDesktopPanelLayout();
+    }
+  });
+}
+if (rightDrawerBtn) {
+  rightDrawerBtn.addEventListener("click", () => {
+    if (isMobileDrawerViewport()) {
+      toggleMobileDrawer("right");
+    } else {
+      panelLayout.rightCollapsed = !panelLayout.rightCollapsed;
+      savePanelLayout();
+      applyDesktopPanelLayout();
+    }
+  });
+}
 if (drawerBackdrop) drawerBackdrop.addEventListener("click", () => closeMobileDrawers());
+
+function initPanelLayoutControls() {
+  loadPanelLayout();
+  applyDesktopPanelLayout();
+
+  // Resizable sidebars via vertical drag handles
+  document.querySelectorAll(".panel-resize-handle").forEach((handle) => {
+    const side = handle.getAttribute("data-resize-panel");
+    const sidebarId = side === "left" ? "leftSidebar" : "rightSidebar";
+    let dragging = false;
+    let startX = 0;
+    let startW = 0;
+
+    handle.addEventListener("pointerdown", (e) => {
+      if (isMobileDrawerViewport() || e.button !== 0) return;
+      const sidebar = document.getElementById(sidebarId);
+      if (!sidebar) return;
+      dragging = true;
+      startX = e.clientX;
+      startW = sidebar.getBoundingClientRect().width;
+      handle.classList.add("dragging");
+      document.body.classList.add("is-resizing-panels");
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      e.preventDefault();
+    });
+
+    handle.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const nextW = clampPanelWidth(side, startW + (startX - e.clientX));
+      if (side === "left") panelLayout.leftW = nextW;
+      else panelLayout.rightW = nextW;
+      const workspace = document.getElementById("gameWorkspace");
+      if (workspace) {
+        workspace.style.setProperty(side === "left" ? "--left-panel-w" : "--right-panel-w", `${nextW}px`);
+      }
+      invalidateCanvasSize();
+      scheduleDraw();
+    });
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      handle.classList.remove("dragging");
+      document.body.classList.remove("is-resizing-panels");
+      try {
+        if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+      } catch (_) {}
+      savePanelLayout();
+      invalidateCanvasSize();
+      requestAnimationFrame(() => drawBoard());
+    };
+
+    handle.addEventListener("pointerup", endDrag);
+    handle.addEventListener("pointercancel", endDrag);
+
+    handle.addEventListener("dblclick", () => {
+      if (side === "left") panelLayout.leftW = null;
+      else panelLayout.rightW = null;
+      savePanelLayout();
+      applyDesktopPanelLayout();
+    });
+  });
+
+  // Collapsible sidebar cards persisted in localStorage
+  let collapsedIds = [];
+  try {
+    const rawCards = safeStorageGet(typeof localStorage !== "undefined" ? localStorage : null, COLLAPSED_CARDS_STORAGE_KEY);
+    if (rawCards) {
+      const parsed = JSON.parse(rawCards);
+      if (Array.isArray(parsed)) collapsedIds = parsed.filter((id) => typeof id === "string");
+    }
+  } catch (_) {}
+
+  const collapsedSet = new Set(collapsedIds);
+  const persistCards = () => {
+    safeStorageSet(
+      typeof localStorage !== "undefined" ? localStorage : null,
+      COLLAPSED_CARDS_STORAGE_KEY,
+      JSON.stringify(Array.from(collapsedSet))
+    );
+  };
+
+  document.querySelectorAll("[data-collapse-card]").forEach((btn) => {
+    const cardId = btn.getAttribute("data-collapse-card");
+    const card = cardId ? document.getElementById(cardId) : null;
+    if (!card) return;
+
+    const setCardCollapsed = (collapsed) => {
+      card.classList.toggle("card-collapsed", collapsed);
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    };
+
+    if (collapsedSet.has(cardId)) {
+      setCardCollapsed(true);
+    }
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const nextCollapsed = !card.classList.contains("card-collapsed");
+      setCardCollapsed(nextCollapsed);
+      if (nextCollapsed) collapsedSet.add(cardId);
+      else collapsedSet.delete(cardId);
+      persistCards();
+    });
+  });
+}
 
 async function copyTextToClipboard(text) {
   try {
@@ -5002,6 +5232,12 @@ document.getElementById("jumpEndBtn").addEventListener("click", jumpToEnd);
 document.getElementById("autoPlayBtn").addEventListener("click", () => toggleAutoPlay());
 
 window.addEventListener("resize", () => {
+  if (!isMobileDrawerViewport()) {
+    closeMobileDrawers();
+    applyDesktopPanelLayout();
+  } else {
+    syncPanelToggleButtons();
+  }
   invalidateCanvasSize();
   scheduleDraw();
 });
@@ -6082,6 +6318,7 @@ function initAnalyticsSystem() {
 // ---------------------------------------------------------------------------
 setShortcutHintsVisible(showShortcutHints);
 renderShortcutsModalContent();
+initPanelLayoutControls();
 setInteractionMode("select");
 syncCameraUi();
 updateAutoOrbitButtonUi();

@@ -70,6 +70,9 @@ def test_obsidian_index_routes_serve_html(live_visualizer_server):
         assert 'id="createFriendRoomBtn"' in body
         assert 'id="toggleLeftDrawerBtn"' in body
         assert 'id="toggleRightDrawerBtn"' in body
+        assert 'id="resizeLeftHandle"' in body
+        assert 'id="resizeRightHandle"' in body
+        assert 'data-collapse-card="hoverInspectorCard"' in body
         assert 'id="connectionBanner"' in body
         assert 'id="friendRoomBanner"' in body
         assert 'id="copyInviteLinkBtn"' in body

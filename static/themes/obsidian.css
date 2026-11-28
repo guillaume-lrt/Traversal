@@ -75,21 +75,66 @@
 }
 
 /* Distinct Board-Left + Twin-Panel Right Layout */
+:root {
+  --left-panel-default-w: 286px;
+  --right-panel-default-w: 312px;
+  --left-panel-w: var(--left-panel-default-w);
+  --right-panel-w: var(--right-panel-default-w);
+}
+
+@media (max-width: 1440px) and (min-width: 1121px) {
+  :root {
+    --left-panel-default-w: 248px;
+    --right-panel-default-w: 262px;
+  }
+}
+
+@media (max-width: 1280px) and (min-width: 1121px) {
+  :root {
+    --left-panel-default-w: 230px;
+    --right-panel-default-w: 242px;
+  }
+}
+
 .workspace {
-  grid-template-columns: 1fr 286px 312px;
-  grid-template-areas: "stage left right";
+  grid-template-columns: minmax(320px, 1fr) 1px var(--left-panel-w) 1px var(--right-panel-w);
+  grid-template-areas: "stage handle-left left handle-right right";
 }
 
 .board-stage {
-  border-right: 1px solid var(--border);
+  border-right: none;
 }
 
 .sidebar {
-  border-right: 1px solid var(--border);
+  border-right: none;
 }
 
 .sidebar.right {
   border-left: none;
+}
+
+@media (min-width: 1121px) {
+  body.panel-left-collapsed .workspace {
+    grid-template-columns: minmax(320px, 1fr) 0px 0px 1px var(--right-panel-w);
+  }
+
+  body.panel-left-collapsed #leftSidebar,
+  body.panel-left-collapsed #resizeLeftHandle {
+    display: none;
+  }
+
+  body.panel-right-collapsed .workspace {
+    grid-template-columns: minmax(320px, 1fr) 1px var(--left-panel-w) 0px 0px;
+  }
+
+  body.panel-right-collapsed #rightSidebar,
+  body.panel-right-collapsed #resizeRightHandle {
+    display: none;
+  }
+
+  body.panel-left-collapsed.panel-right-collapsed .workspace {
+    grid-template-columns: 1fr 0px 0px 0px 0px;
+  }
 }
 
 .card.p1-active {

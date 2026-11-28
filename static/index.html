@@ -95,12 +95,12 @@
 
       <span class="header-divider"></span>
 
-      <!-- Audio, Mobile Drawers & Shortcuts -->
+      <!-- Audio, Panel Toggles & Shortcuts -->
       <div class="header-group">
-        <button id="toggleLeftDrawerBtn" class="mobile-drawer-btn" title="Show/hide Players, Piece Roster &amp; Combat Inspector">
+        <button id="toggleLeftDrawerBtn" class="mobile-drawer-btn active-toggle" title="Show/hide Players, Piece Roster &amp; Combat Inspector" aria-pressed="true">
           <span>Players</span>
         </button>
-        <button id="toggleRightDrawerBtn" class="mobile-drawer-btn" title="Show/hide MCTS Analysis &amp; Move Log">
+        <button id="toggleRightDrawerBtn" class="mobile-drawer-btn active-toggle" title="Show/hide MCTS Analysis &amp; Move Log" aria-pressed="true">
           <span>Analysis</span>
         </button>
         <button id="toggleSoundBtn" class="active-toggle" title="Move sounds: ON [M]">
@@ -143,6 +143,8 @@
   <!-- Main Workspace -->
   <div class="workspace" id="gameWorkspace">
 
+    <div id="resizeLeftHandle" class="panel-resize-handle" data-resize-panel="left" role="separator" aria-orientation="vertical" aria-label="Resize Players &amp; Inspector panel" title="Drag to resize panel (double-click to reset)"></div>
+
     <!-- LEFT PANEL: Players, Piece Roster, Selected Piece & Combat Inspector -->
     <aside class="sidebar" id="leftSidebar">
 
@@ -153,13 +155,16 @@
           <div class="card-header-badges">
             <span class="elo-pill-inline" id="p1EloPill">1500 Elo</span>
             <span class="score-pill" id="p1Score">0 pts</span>
+            <button type="button" class="card-collapse-btn" data-collapse-card="p1Card" aria-expanded="true" title="Collapse/expand card">▾</button>
           </div>
         </div>
-        <div class="agent-row">
-          <select id="p1AgentSelect"></select>
-          <input type="number" id="p1SimsInput" min="4" max="1600" step="16" value="96" title="MCTS simulations per move" />
+        <div class="card-body">
+          <div class="agent-row">
+            <select id="p1AgentSelect"></select>
+            <input type="number" id="p1SimsInput" min="4" max="1600" step="16" value="96" title="MCTS simulations per move" />
+          </div>
+          <div class="roster-grid" id="p1Roster"></div>
         </div>
-        <div class="roster-grid" id="p1Roster"></div>
       </div>
 
       <!-- Player 2 Card -->
@@ -169,35 +174,48 @@
           <div class="card-header-badges">
             <span class="elo-pill-inline" id="p2EloPill">1500 Elo</span>
             <span class="score-pill" id="p2Score">0 pts</span>
+            <button type="button" class="card-collapse-btn" data-collapse-card="p2Card" aria-expanded="true" title="Collapse/expand card">▾</button>
           </div>
         </div>
-        <div class="agent-row">
-          <select id="p2AgentSelect"></select>
-          <input type="number" id="p2SimsInput" min="4" max="1600" step="16" value="96" title="MCTS simulations per move" />
+        <div class="card-body">
+          <div class="agent-row">
+            <select id="p2AgentSelect"></select>
+            <input type="number" id="p2SimsInput" min="4" max="1600" step="16" value="96" title="MCTS simulations per move" />
+          </div>
+          <div class="roster-grid" id="p2Roster"></div>
         </div>
-        <div class="roster-grid" id="p2Roster"></div>
       </div>
 
       <!-- Selected Piece & Special Rules -->
       <div class="card" id="selectedPieceCard">
-        <div class="section-title">Selected Piece &amp; Rules</div>
-        <div id="selectedPieceInfo" class="inspector-box muted-hint">
-          Click any active piece on the board or in either player's roster above to inspect destinations and combat modifiers.
+        <div class="section-header-row">
+          <span class="section-title">Selected Piece &amp; Rules</span>
+          <button type="button" class="card-collapse-btn" data-collapse-card="selectedPieceCard" aria-expanded="true" title="Collapse/expand card">▾</button>
         </div>
-        <button id="toggleFinishPathBtn" class="path-toggle-btn" style="display:none;">
-          <span class="btn-label">Path to Finish</span>
-          <kbd class="kbd-hint">P</kbd>
-        </button>
-        <button id="finishMoveBtn" class="finish-btn" style="display:none;">
-          Step Off Board to Finish
-        </button>
+        <div class="card-body">
+          <div id="selectedPieceInfo" class="inspector-box muted-hint">
+            Click any active piece on the board or in either player's roster above to inspect destinations and combat modifiers.
+          </div>
+          <button id="toggleFinishPathBtn" class="path-toggle-btn" style="display:none;">
+            <span class="btn-label">Path to Finish</span>
+            <kbd class="kbd-hint">P</kbd>
+          </button>
+          <button id="finishMoveBtn" class="finish-btn" style="display:none;">
+            Step Off Board to Finish
+          </button>
+        </div>
       </div>
 
       <!-- Live Square / Combat Breakdown Inspector -->
       <div class="card card-grow" id="hoverInspectorCard">
-        <div class="section-title">Combat &amp; Terrain Inspector</div>
-        <div id="hoverInspector" class="inspector-box">
-          Hover over any board square to inspect terrain elevation, occupant defense, and Dijkstra/combat math.
+        <div class="section-header-row">
+          <span class="section-title">Combat &amp; Terrain Inspector</span>
+          <button type="button" class="card-collapse-btn" data-collapse-card="hoverInspectorCard" aria-expanded="true" title="Collapse/expand card">▾</button>
+        </div>
+        <div class="card-body">
+          <div id="hoverInspector" class="inspector-box">
+            Hover over any board square to inspect terrain elevation, occupant defense, and Dijkstra/combat math.
+          </div>
         </div>
       </div>
 
@@ -467,6 +485,8 @@
 
     </main>
 
+    <div id="resizeRightHandle" class="panel-resize-handle" data-resize-panel="right" role="separator" aria-orientation="vertical" aria-label="Resize Analysis &amp; Replay panel" title="Drag to resize panel (double-click to reset)"></div>
+
     <!-- RIGHT PANEL: MCTS Evaluation, Candidate Moves & Replay Scrubber -->
     <aside class="sidebar right" id="rightSidebar">
 
@@ -474,55 +494,65 @@
       <div class="card" id="evalCard">
         <div class="section-header-row">
           <span class="section-title">MCTS Evaluation</span>
-          <span id="analysisMeta" class="analysis-meta">No search yet</span>
-        </div>
-
-        <div class="eval-bar-outer">
-          <div class="eval-bar-p1" id="evalBarP1" style="width: 50%;"></div>
-          <div class="eval-bar-labels">
-            <span id="evalP1Text">P1: 50.0%</span>
-            <span id="evalP2Text">P2: 50.0%</span>
+          <div class="card-header-actions">
+            <span id="analysisMeta" class="analysis-meta">No search yet</span>
+            <button type="button" class="card-collapse-btn" data-collapse-card="evalCard" aria-expanded="true" title="Collapse/expand card">▾</button>
           </div>
         </div>
 
-        <div class="eval-stats-row">
-          <span>Root MCTS Q: <strong id="rootQVal">0.000</strong></span>
-          <span>Net Value v: <strong id="rawNetVal">0.000</strong></span>
-        </div>
+        <div class="card-body">
+          <div class="eval-bar-outer">
+            <div class="eval-bar-p1" id="evalBarP1" style="width: 50%;"></div>
+            <div class="eval-bar-labels">
+              <span id="evalP1Text">P1: 50.0%</span>
+              <span id="evalP2Text">P2: 50.0%</span>
+            </div>
+          </div>
 
-        <div class="eval-actions-grid">
-          <button id="analyzeBtn" title="Run MCTS on the current position and show top candidate moves [H]">
-            <span>Analyze / Hint</span><kbd class="kbd-hint">H</kbd>
-          </button>
-          <button id="stepAiBtn" class="btn-primary" title="Have the AI execute the best move for the current player">
-            Play AI Move
-          </button>
+          <div class="eval-stats-row">
+            <span>Root MCTS Q: <strong id="rootQVal">0.000</strong></span>
+            <span>Net Value v: <strong id="rawNetVal">0.000</strong></span>
+          </div>
+
+          <div class="eval-actions-grid">
+            <button id="analyzeBtn" title="Run MCTS on the current position and show top candidate moves [H]">
+              <span>Analyze / Hint</span><kbd class="kbd-hint">H</kbd>
+            </button>
+            <button id="stepAiBtn" class="btn-primary" title="Have the AI execute the best move for the current player">
+              Play AI Move
+            </button>
+          </div>
         </div>
       </div>
 
       <!-- Top MCTS Candidate Moves Table -->
       <div class="card candidates-card" id="candidatesCard">
-        <div class="section-title">Candidate Moves (Click to Play)</div>
-        <div style="overflow-x:auto;">
-          <table class="candidates-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Move</th>
-                <th>Visits</th>
-                <th>π%</th>
-                <th>P%</th>
-                <th>Win%</th>
-              </tr>
-            </thead>
-            <tbody id="candidatesBody">
-              <tr>
-                <td colspan="6" class="muted-hint" style="text-align:center; padding:18px 6px;">
-                  Click <strong>Analyze / Hint</strong> or let an AlphaZero agent move to inspect search statistics.
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="section-header-row">
+          <span class="section-title">Candidate Moves (Click to Play)</span>
+          <button type="button" class="card-collapse-btn" data-collapse-card="candidatesCard" aria-expanded="true" title="Collapse/expand card">▾</button>
+        </div>
+        <div class="card-body">
+          <div style="overflow-x:auto;">
+            <table class="candidates-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Move</th>
+                  <th>Visits</th>
+                  <th>π%</th>
+                  <th>P%</th>
+                  <th>Win%</th>
+                </tr>
+              </thead>
+              <tbody id="candidatesBody">
+                <tr>
+                  <td colspan="6" class="muted-hint" style="text-align:center; padding:18px 6px;">
+                    Click <strong>Analyze / Hint</strong> or let an AlphaZero agent move to inspect search statistics.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -537,28 +567,31 @@
               <option value="600" selected>Normal (0.6s)</option>
               <option value="1200">Slow (1.2s)</option>
             </select>
+            <button type="button" class="card-collapse-btn" data-collapse-card="replayCard" aria-expanded="true" title="Collapse/expand card">▾</button>
           </div>
         </div>
 
-        <div class="playback-controls">
-          <button id="jumpStartBtn" title="Jump to Move 0 [Home]">
-            <span>|&lt;</span><kbd class="kbd-hint">Home</kbd>
-          </button>
-          <button id="stepBackBtn" title="Step Backward 1 Ply [←]">
-            <span>&lt;</span><kbd class="kbd-hint">←</kbd>
-          </button>
-          <button id="autoPlayBtn" title="Toggle Spectator Auto-Play">
-            <span class="btn-label">▶ Auto</span>
-          </button>
-          <button id="stepFwdBtn" title="Step Forward 1 Ply [→]">
-            <span>&gt;</span><kbd class="kbd-hint">→</kbd>
-          </button>
-          <button id="jumpEndBtn" title="Jump to Latest Ply [End]">
-            <span>&gt;|</span><kbd class="kbd-hint">End</kbd>
-          </button>
-        </div>
+        <div class="card-body">
+          <div class="playback-controls">
+            <button id="jumpStartBtn" title="Jump to Move 0 [Home]">
+              <span>|&lt;</span><kbd class="kbd-hint">Home</kbd>
+            </button>
+            <button id="stepBackBtn" title="Step Backward 1 Ply [←]">
+              <span>&lt;</span><kbd class="kbd-hint">←</kbd>
+            </button>
+            <button id="autoPlayBtn" title="Toggle Spectator Auto-Play">
+              <span class="btn-label">▶ Auto</span>
+            </button>
+            <button id="stepFwdBtn" title="Step Forward 1 Ply [→]">
+              <span>&gt;</span><kbd class="kbd-hint">→</kbd>
+            </button>
+            <button id="jumpEndBtn" title="Jump to Latest Ply [End]">
+              <span>&gt;|</span><kbd class="kbd-hint">End</kbd>
+            </button>
+          </div>
 
-        <div class="move-log" id="moveLog"></div>
+          <div class="move-log" id="moveLog"></div>
+        </div>
       </div>
 
     </aside>

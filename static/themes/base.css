@@ -431,12 +431,66 @@ body.show-shortcuts .shortcuts-mouse-bar {
   padding: var(--sidebar-pad);
   overflow-y: auto;
   min-height: 0;
+  min-width: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong, var(--border)) transparent;
 }
 
 .sidebar.right {
   grid-area: right;
   border-right: none;
   border-left: 1px solid var(--border);
+}
+
+.panel-resize-handle {
+  position: relative;
+  background: var(--border);
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  z-index: 12;
+  transition: background-color 0.14s ease;
+}
+
+#resizeLeftHandle {
+  grid-area: handle-left;
+}
+
+#resizeRightHandle {
+  grid-area: handle-right;
+}
+
+.panel-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  right: -3px;
+  z-index: 15;
+}
+
+.panel-resize-handle:hover,
+.panel-resize-handle.dragging {
+  background: var(--accent-primary);
+}
+
+.panel-resize-handle:hover::before,
+.panel-resize-handle.dragging::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  right: -1px;
+  background: var(--accent-primary);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+body.is-resizing-panels {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 .board-stage {
@@ -461,11 +515,61 @@ body.show-shortcuts .shortcuts-mouse-bar {
   flex-direction: column;
   gap: 8px;
   box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-height: 0;
 }
 
 .card-grow {
   flex: 1;
   min-height: 120px;
+}
+
+.card-grow .card-body {
+  flex: 1;
+}
+
+.card.card-collapsed .card-body {
+  display: none;
+}
+
+.card.card-grow.card-collapsed,
+.card.candidates-card.card-collapsed {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.card-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-collapse-btn {
+  padding: 0 4px;
+  min-width: 18px;
+  height: 18px;
+  font-size: 11px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  line-height: 1;
+  transition: transform 0.14s ease, color 0.14s ease, background-color 0.13s ease;
+}
+
+.card-collapse-btn:hover:not(:disabled) {
+  color: var(--text-main);
+  background: var(--bg-hover);
+  border-color: transparent;
+}
+
+.card.card-collapsed .card-collapse-btn {
+  transform: rotate(-90deg);
 }
 
 .card.p1-active {
@@ -942,6 +1046,8 @@ body.is-recording-video #fpsOverlayBadge {
   display: flex;
   flex-direction: column;
   z-index: 6;
+  container-type: inline-size;
+  container-name: stage-dock;
 }
 
 .dock-controls-row {
@@ -2054,10 +2160,10 @@ body.is-recording-video #fpsOverlayBadge {
 }
 
 /* --------------------------------------------------------------------------
-   Online Multi-Room Banners & Responsive Mobile Drawers
+   Online Multi-Room Banners & Responsive Panels / Mobile Drawers
    -------------------------------------------------------------------------- */
 .mobile-drawer-btn {
-  display: none;
+  display: inline-flex;
 }
 
 .drawer-backdrop {
@@ -2117,7 +2223,202 @@ body.is-recording-video #fpsOverlayBadge {
   color: var(--text-main);
 }
 
+@container stage-dock (max-width: 760px) {
+  #viewpointBar {
+    display: none;
+  }
+
+  #viewpointSelect {
+    display: inline-block !important;
+    max-width: 118px;
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+
+  .elev-slider {
+    width: 54px;
+  }
+}
+
+@container stage-dock (max-width: 600px) {
+  .camera-angle-badge {
+    display: none;
+  }
+}
+
+@media (max-width: 1440px) and (min-width: 1121px) {
+  .app-header {
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .header-nav {
+    gap: 5px;
+  }
+
+  .sidebar {
+    --sidebar-pad: 6px;
+    --sidebar-gap: 6px;
+  }
+
+  .card {
+    --card-pad: 7px 8px;
+  }
+
+  .agent-row {
+    grid-template-columns: 1fr 56px;
+    gap: 4px;
+  }
+
+  .piece-chip {
+    padding: 3px 4px;
+    font-size: 10.5px;
+  }
+
+  .candidates-card {
+    min-height: 0;
+  }
+
+  .candidates-table {
+    font-size: 11px;
+  }
+
+  .candidates-table th,
+  .candidates-table td {
+    padding: 3px 4px;
+  }
+}
+
+@media (max-width: 1280px) and (min-width: 1121px) {
+  .roster-grid {
+    gap: 3px;
+  }
+
+  .piece-chip-loc {
+    font-size: 9.5px;
+  }
+
+  .elo-pill-inline {
+    font-size: 9.5px;
+    padding: 1px 4px;
+  }
+
+  .score-pill {
+    font-size: 11.5px;
+    padding: 1px 6px;
+  }
+
+  .card-header {
+    font-size: 11.5px;
+  }
+}
+
+@media (max-height: 780px) {
+  .app-header {
+    height: 40px;
+    min-height: 40px;
+  }
+
+  .drawer-backdrop {
+    inset: 40px 0 0 0;
+  }
+
+  .stage-topbar {
+    padding: 4px 10px;
+    gap: 3px;
+  }
+
+  .status-banner {
+    font-size: 12px;
+  }
+
+  .stage-counters {
+    gap: 10px;
+    font-size: 11px;
+  }
+
+  .dock-controls-row {
+    padding: 4px 8px;
+    gap: 4px 6px;
+  }
+
+  .dock-legend-row {
+    padding: 2px 8px;
+    font-size: 10px;
+    gap: 6px;
+  }
+
+  .legend-items {
+    gap: 8px;
+  }
+
+  .sidebar {
+    --sidebar-pad: 6px;
+    --sidebar-gap: 5px;
+  }
+
+  .card {
+    --card-pad: 6px 8px;
+    gap: 5px;
+  }
+
+  .card-grow {
+    min-height: 76px;
+  }
+
+  .candidates-card {
+    min-height: 0;
+  }
+
+  .candidates-table th,
+  .candidates-table td {
+    padding: 3px 4px;
+  }
+
+  .move-log {
+    min-height: 58px;
+    max-height: 145px;
+  }
+
+  .inspector-box {
+    font-size: 11px;
+    line-height: 1.36;
+  }
+
+  .eval-bar-outer {
+    height: 18px;
+  }
+
+  .eval-stats-row {
+    font-size: 10.5px;
+  }
+
+  .piece-chip {
+    padding: 2.5px 4px;
+    font-size: 10.5px;
+  }
+
+  .elev-slider {
+    width: 58px;
+  }
+}
+
+@media (max-height: 660px) {
+  .brand-sub {
+    display: none;
+  }
+
+  .stage-dock button {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+}
+
 @media (max-width: 1120px) {
+  .panel-resize-handle {
+    display: none !important;
+  }
+
   .mobile-drawer-btn {
     display: inline-flex;
   }
@@ -2153,6 +2454,13 @@ body.is-recording-video #fpsOverlayBadge {
   #leftSidebar.drawer-open,
   #rightSidebar.drawer-open {
     transform: translateX(0);
+  }
+}
+
+@media (max-width: 1120px) and (max-height: 780px) {
+  #leftSidebar,
+  #rightSidebar {
+    top: 40px;
   }
 }
 

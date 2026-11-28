@@ -11,6 +11,8 @@ fi
 
 HF_OUT_DIR="${HF_OUT_DIR:-$REPO_ROOT/hf_space_dist}"
 HF_SPACE_URL="${HF_SPACE_URL:-https://huggingface.co/spaces/vjevktvss/traversal-ai}"
+HF_USERNAME="${HF_USERNAME:-vjevktvss}"
+HF_TOKEN_FILE="${HF_TOKEN_FILE:-${HF_HOME:-$HOME/.cache/huggingface}/token}"
 MAX_GITHUB_FILE_MB="${MAX_GITHUB_FILE_MB:-50}"
 
 COMMIT_MSG=""
@@ -43,7 +45,9 @@ Options:
   -h, --help             Show this help message and exit
 
 Environment variables:
-  HF_TOKEN               Optional Hugging Face Write token for non-interactive push
+  HF_TOKEN               Optional Hugging Face Write token (auto-reads $HF_TOKEN_FILE if unset)
+  HF_TOKEN_FILE          Path to cached HF token file (default: $HF_TOKEN_FILE)
+  HF_USERNAME            Hugging Face username for git HTTPS auth (default: $HF_USERNAME)
   HF_SPACE_URL           Override HF Space URL (default: $HF_SPACE_URL)
   HF_OUT_DIR             Override HF staging dir (default: $HF_OUT_DIR)
   MAX_GITHUB_FILE_MB     Max file size guard for GitHub in MB (default: $MAX_GITHUB_FILE_MB)
@@ -253,22 +257,40 @@ push_hf() {
         fi
     fi
 
+    local resolved_token=""
+    local token_source=""
+    if [[ -n "${HF_TOKEN:-}" ]]; then
+        resolved_token="$HF_TOKEN"
+        token_source="HF_TOKEN env var"
+    elif [[ -r "$HF_TOKEN_FILE" ]]; then
+        resolved_token="$(tr -d '\r\n' < "$HF_TOKEN_FILE" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+        if [[ -n "$resolved_token" ]]; then
+            token_source="$HF_TOKEN_FILE"
+        fi
+    fi
+
     local -a push_args=(-u origin main)
     if $FORCE_HF; then
         push_args+=(--force-with-lease)
     fi
 
     if $DRY_RUN; then
+        if [[ -n "$resolved_token" ]]; then
+            echo "[HF] [dry-run] Auth: token from $token_source (username: $HF_USERNAME)"
+        else
+            echo "[HF] [dry-run] Auth: default git credentials (no token found at $HF_TOKEN_FILE)"
+        fi
         echo "[HF] [dry-run] Would run: git -C \"$HF_OUT_DIR\" push ${push_args[*]}"
         return 0
     fi
 
     echo "[HF] Pushing Space bundle to Hugging Face..."
     local push_rc=0
-    if [[ -n "${HF_TOKEN:-}" ]]; then
-        export HF_TOKEN
-        git -C "$HF_OUT_DIR" \
-            -c credential.helper='!f() { echo username=vjevktvss; echo password="$HF_TOKEN"; }; f' \
+    if [[ -n "$resolved_token" ]]; then
+        echo "[HF] Authenticating with token from $token_source."
+        HF_TOKEN="$resolved_token" HF_USERNAME="$HF_USERNAME" git -C "$HF_OUT_DIR" \
+            -c credential.helper= \
+            -c 'credential.helper=!f() { test "$1" = get && printf "username=%s\npassword=%s\n" "$HF_USERNAME" "$HF_TOKEN"; }; f' \
             push "${push_args[@]}" || push_rc=$?
     else
         git -C "$HF_OUT_DIR" push "${push_args[@]}" || push_rc=$?
@@ -276,7 +298,7 @@ push_hf() {
 
     if (( push_rc != 0 )); then
         echo "[HF] ERROR: Push to Hugging Face Space failed (exit $push_rc)." >&2
-        echo "  - If authentication failed, run with a Write token:" >&2
+        echo "  - Ensure your Hugging Face token has Write permissions (not Read-only):" >&2
         echo "      HF_TOKEN=<your_hf_write_token> ./push_all.sh --hf-only" >&2
         echo "  - If rejected due to remote commits, pull/rebase first:" >&2
         echo "      git -C \"$HF_OUT_DIR\" pull --rebase origin main" >&2
