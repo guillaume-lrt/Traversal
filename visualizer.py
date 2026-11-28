@@ -20,14 +20,15 @@ Run with:
 from __future__ import annotations
 
 import argparse
+import base64
 import glob
 import json
 import logging
+import math
 import os
 import re
 import threading
 import time
-import base64
 import urllib.error
 import urllib.request
 import uuid
@@ -58,7 +59,7 @@ from traversal_env import (
 )
 from encoder import encode_both_static_tensors, encode_dynamic_tensor
 from model import TraversalDualStemNet, load_model_from_checkpoint, masked_softmax
-from mcts import MCTS, MCTSNode
+from mcts import MCTS, MCTSNode, run_batched_mcts_roots
 from online_bots import (
     ONLINE_BOT_SPECS,
     ONLINE_MAX_SIMS,
@@ -67,6 +68,150 @@ from online_bots import (
     warmup_engine,
 )
 from train import HeuristicAgent, search_best_heuristic_moves_numba, HEURISTIC_PRESETS
+
+# ---------------------------------------------------------------------------
+# 1v1 Time Controls (Presets + Custom) & Full-Game Review Helpers
+# ---------------------------------------------------------------------------
+
+TIME_CONTROL_PRESETS_LIST: List[Dict[str, Any]] = [
+    {"id": "unlimited", "preset_id": "unlimited", "category": "Unlimited", "label": "Unlimited", "enabled": False, "initial_ms": 0, "increment_ms": 0},
+    {"id": "bullet_1_0", "preset_id": "bullet_1_0", "category": "Bullet", "label": "Bullet 1+0", "enabled": True, "initial_ms": 60_000, "increment_ms": 0},
+    {"id": "bullet_2_1", "preset_id": "bullet_2_1", "category": "Bullet", "label": "Bullet 2+1", "enabled": True, "initial_ms": 120_000, "increment_ms": 1_000},
+    {"id": "blitz_3_0", "preset_id": "blitz_3_0", "category": "Blitz", "label": "Blitz 3+0", "enabled": True, "initial_ms": 180_000, "increment_ms": 0},
+    {"id": "blitz_3_2", "preset_id": "blitz_3_2", "category": "Blitz", "label": "Blitz 3+2", "enabled": True, "initial_ms": 180_000, "increment_ms": 2_000},
+    {"id": "blitz_5_0", "preset_id": "blitz_5_0", "category": "Blitz", "label": "Blitz 5+0", "enabled": True, "initial_ms": 300_000, "increment_ms": 0},
+    {"id": "blitz_5_3", "preset_id": "blitz_5_3", "category": "Blitz", "label": "Blitz 5+3", "enabled": True, "initial_ms": 300_000, "increment_ms": 3_000},
+    {"id": "rapid_10_0", "preset_id": "rapid_10_0", "category": "Rapid", "label": "Rapid 10+0", "enabled": True, "initial_ms": 600_000, "increment_ms": 0},
+    {"id": "rapid_10_5", "preset_id": "rapid_10_5", "category": "Rapid", "label": "Rapid 10+5", "enabled": True, "initial_ms": 600_000, "increment_ms": 5_000},
+    {"id": "rapid_15_10", "preset_id": "rapid_15_10", "category": "Rapid", "label": "Rapid 15+10", "enabled": True, "initial_ms": 900_000, "increment_ms": 10_000},
+]
+
+TIME_CONTROL_PRESETS: Dict[str, Dict[str, Any]] = {
+    item["id"]: dict(item) for item in TIME_CONTROL_PRESETS_LIST
+}
+
+_PIECE_SHORT_LABELS = ("E0", "E1", "V0", "V1", "S0", "S1")
+_REVIEW_CLASSIFICATIONS = (
+    "great",
+    "best",
+    "excellent",
+    "good",
+    "inaccuracy",
+    "mistake",
+    "blunder",
+)
+
+
+def normalize_time_control(raw: Optional[Any]) -> Dict[str, Any]:
+    """
+    Normalizes a time control payload (None, preset string ID, or custom dict)
+    into a canonical time control configuration dictionary.
+    """
+    if raw is None:
+        return dict(TIME_CONTROL_PRESETS["unlimited"])
+
+    if isinstance(raw, str):
+        key = raw.strip().lower()
+        if key in TIME_CONTROL_PRESETS:
+            return dict(TIME_CONTROL_PRESETS[key])
+        return dict(TIME_CONTROL_PRESETS["unlimited"])
+
+    if isinstance(raw, dict):
+        preset_id = str(raw.get("preset_id") or raw.get("id") or "").strip().lower()
+        if preset_id in TIME_CONTROL_PRESETS and preset_id != "custom":
+            return dict(TIME_CONTROL_PRESETS[preset_id])
+        if raw.get("enabled") is False or preset_id == "unlimited":
+            return dict(TIME_CONTROL_PRESETS["unlimited"])
+
+        raw_init_ms = raw.get("initial_ms")
+        if raw_init_ms is not None:
+            init_ms = int(float(raw_init_ms))
+        elif raw.get("initial_seconds") is not None:
+            init_ms = int(round(float(raw["initial_seconds"]) * 1000.0))
+        elif raw.get("minutes") is not None or raw.get("seconds") is not None:
+            mins_in = max(0, int(raw.get("minutes") or 0))
+            secs_in = max(0, int(raw.get("seconds") or 0))
+            init_ms = (mins_in * 60 + secs_in) * 1000
+        else:
+            init_ms = 300_000
+
+        init_ms = max(10_000, min(10_800_000, init_ms))
+
+        raw_inc_ms = raw.get("increment_ms")
+        if raw_inc_ms is not None:
+            inc_ms = int(float(raw_inc_ms))
+        elif raw.get("increment_seconds") is not None:
+            inc_ms = int(round(float(raw["increment_seconds"]) * 1000.0))
+        else:
+            inc_ms = 0
+        inc_ms = max(0, min(120_000, inc_ms))
+
+        total_sec = max(10, int(round(init_ms / 1000.0)))
+        mins = total_sec // 60
+        rem_s = total_sec % 60
+        inc_s = int(round(inc_ms / 1000.0))
+        if rem_s == 0:
+            label = f"Custom {mins}+{inc_s}"
+        else:
+            label = f"Custom {mins}:{rem_s:02d}+{inc_s}"
+
+        return {
+            "id": "custom",
+            "preset_id": "custom",
+            "category": "Custom",
+            "label": label,
+            "enabled": True,
+            "initial_ms": init_ms,
+            "increment_ms": inc_ms,
+        }
+
+    return dict(TIME_CONTROL_PRESETS["unlimited"])
+
+
+def _format_short_move(move_desc: Dict[str, Any]) -> str:
+    idx = int(move_desc.get("piece_idx", 0))
+    short = _PIECE_SHORT_LABELS[idx] if 0 <= idx < len(_PIECE_SHORT_LABELS) else f"P{idx}"
+    r0 = move_desc.get("from_r", 0)
+    c0 = move_desc.get("from_c", 0)
+    if move_desc.get("is_finish"):
+        return f"{short} ({r0},{c0})->FINISH"
+    sep = "x" if move_desc.get("captured") else "->"
+    return f"{short} ({r0},{c0}){sep}({move_desc.get('to_r', 0)},{move_desc.get('to_c', 0)})"
+
+
+def _classify_review_move(
+    win_prob_loss: float,
+    is_best: bool,
+    second_best_gap: float,
+    num_legal: int,
+    mover_win_before: float,
+    mover_win_after: float,
+) -> Tuple[str, bool]:
+    """Classifies a move into Chess.com-style categories and detects missed wins."""
+    if is_best and num_legal > 1 and second_best_gap >= 0.12:
+        cls = "great"
+    elif is_best or win_prob_loss <= 0.015:
+        cls = "best"
+    elif win_prob_loss <= 0.04:
+        cls = "excellent"
+    elif win_prob_loss <= 0.08:
+        cls = "good"
+    elif win_prob_loss <= 0.15:
+        cls = "inaccuracy"
+    elif win_prob_loss <= 0.25:
+        cls = "mistake"
+    else:
+        cls = "blunder"
+
+    is_missed_win = bool(mover_win_before >= 0.85 and mover_win_after <= 0.55 and not is_best)
+    return cls, is_missed_win
+
+
+def _compute_move_accuracy(win_prob_loss: float) -> float:
+    """Computes Chess.com-inspired CAPS accuracy score in [0, 100] from win-prob loss."""
+    d = max(0.0, min(100.0, float(win_prob_loss) * 100.0))
+    acc = 103.1668 * math.exp(-0.04354 * d) - 3.1669
+    return round(max(0.0, min(100.0, acc)), 1)
 
 
 # ---------------------------------------------------------------------------
@@ -924,6 +1069,17 @@ class VisualizerSession:
         self.sim_start_ply: int = 0
         self.sim_start_cursor: int = 0
 
+        # Authoritative 1v1 match clocks & post-game review cache
+        self.time_control: Dict[str, Any] = normalize_time_control(None)
+        self.clock_remaining_ms: List[int] = [0, 0]
+        self.clock_active_player: Optional[int] = None
+        self.clock_turn_started_mono: Optional[float] = None
+        self.clock_opponent_ready: bool = True
+        self.clock_flagged_player: Optional[int] = None
+        self.saved_sim_clock: Optional[Dict[str, Any]] = None
+        self.game_review_cache: Optional[Dict[str, Any]] = None
+        self.game_review_cache_key: Optional[Tuple[Any, ...]] = None
+
         self.new_game(
             terrain_mode="random",
             p1_agent="human",
@@ -1284,6 +1440,174 @@ class VisualizerSession:
                 self.meta_cache[base_name] = (mtime, meta)
                 return model, meta
 
+    @property
+    def is_match_finished(self) -> bool:
+        with self.lock:
+            if self.is_simulating and self.saved_real_history:
+                return bool(self.saved_real_history[-1][0].done)
+            return bool(self.history and self.history[-1][0].done)
+
+    def _reset_clock(
+        self,
+        time_control: Optional[Any] = None,
+        opponent_ready: Optional[bool] = None,
+    ) -> None:
+        if time_control is not None:
+            self.time_control = normalize_time_control(time_control)
+        if opponent_ready is not None:
+            self.clock_opponent_ready = bool(opponent_ready)
+        init_ms = int(self.time_control.get("initial_ms", 0)) if self.time_control.get("enabled") else 0
+        self.clock_remaining_ms = [init_ms, init_ms]
+        self.clock_active_player = None
+        self.clock_turn_started_mono = None
+        self.clock_flagged_player = None
+
+    def set_time_control(
+        self,
+        time_control: Any,
+        restart: bool = False,
+    ) -> Dict[str, Any]:
+        with self.lock:
+            tc = normalize_time_control(time_control)
+            if restart or len(self.history) > 1 or self.is_match_finished:
+                return self.new_game(
+                    terrain_mode=self.terrain_mode,
+                    p1_agent=self.p1_agent,
+                    p2_agent=self.p2_agent,
+                    p1_sims=self.p1_sims,
+                    p2_sims=self.p2_sims,
+                    time_control=tc,
+                )
+            self._reset_clock(time_control=tc)
+            return self._serialize_current_state()
+
+    def set_clock_opponent_ready(self, ready: bool) -> bool:
+        with self.lock:
+            self.clock_opponent_ready = bool(ready)
+            if (
+                self.clock_opponent_ready
+                and self.time_control.get("enabled")
+                and not self.is_simulating
+                and self.history
+            ):
+                latest_game = self.history[-1][0]
+                if not latest_game.done and latest_game.ply_count >= 1 and self.clock_active_player is None:
+                    self.clock_active_player = int(latest_game.current_player)
+                    self.clock_turn_started_mono = time.monotonic()
+                    return True
+            return False
+
+    def check_timeout(self) -> bool:
+        with self.lock:
+            if (
+                not self.time_control.get("enabled")
+                or self.is_simulating
+                or self.clock_active_player is None
+                or self.clock_turn_started_mono is None
+                or not self.history
+            ):
+                return False
+
+            latest_game = self.history[-1][0]
+            if latest_game.done:
+                self.clock_active_player = None
+                self.clock_turn_started_mono = None
+                return False
+
+            active = int(self.clock_active_player)
+            elapsed_ms = max(0, int((time.monotonic() - self.clock_turn_started_mono) * 1000.0))
+            if self.clock_remaining_ms[active] - elapsed_ms <= 0:
+                self.clock_remaining_ms[active] = 0
+                self.clock_flagged_player = active
+                self.clock_active_player = None
+                self.clock_turn_started_mono = None
+                latest_game.done = True
+                latest_game.winner = 1 - active
+                latest_game.termination_reason = "timeout"
+                self.game_review_cache = None
+                self.game_review_cache_key = None
+                self._check_and_record_match(latest_game)
+                return True
+            return False
+
+    def get_clock_remaining_seconds_for_active(self) -> Optional[float]:
+        with self.lock:
+            if (
+                not self.time_control.get("enabled")
+                or self.is_simulating
+                or self.clock_active_player is None
+                or self.clock_turn_started_mono is None
+                or not self.history
+                or self.history[-1][0].done
+            ):
+                return None
+            active = int(self.clock_active_player)
+            elapsed_ms = max(0, int((time.monotonic() - self.clock_turn_started_mono) * 1000.0))
+            rem_ms = max(0, self.clock_remaining_ms[active] - elapsed_ms)
+            return rem_ms / 1000.0
+
+    def _advance_clock_after_move(
+        self, mover: int, next_game: TraversalGame, now_mono: float
+    ) -> None:
+        if not self.time_control.get("enabled") or self.is_simulating:
+            return
+        if self.clock_active_player == mover and self.clock_turn_started_mono is not None:
+            elapsed_ms = max(0, int((now_mono - self.clock_turn_started_mono) * 1000.0))
+            self.clock_remaining_ms[mover] = max(0, self.clock_remaining_ms[mover] - elapsed_ms)
+            if not next_game.done:
+                self.clock_remaining_ms[mover] += int(self.time_control.get("increment_ms", 0))
+
+        if next_game.done:
+            self.clock_active_player = None
+            self.clock_turn_started_mono = None
+        elif self.clock_opponent_ready:
+            self.clock_active_player = int(next_game.current_player)
+            self.clock_turn_started_mono = now_mono
+        else:
+            self.clock_active_player = None
+            self.clock_turn_started_mono = None
+
+    def get_clock_snapshot(self) -> Dict[str, Any]:
+        with self.lock:
+            self.check_timeout()
+            enabled = bool(self.time_control.get("enabled"))
+            rem = list(self.clock_remaining_ms)
+            running = False
+            if (
+                enabled
+                and not self.is_simulating
+                and self.clock_active_player is not None
+                and self.clock_turn_started_mono is not None
+                and self.history
+                and not self.history[-1][0].done
+            ):
+                active = int(self.clock_active_player)
+                elapsed_ms = max(0, int((time.monotonic() - self.clock_turn_started_mono) * 1000.0))
+                rem[active] = max(0, rem[active] - elapsed_ms)
+                running = True
+
+            latest_game = self.history[-1][0] if self.history else None
+            latest_ply = int(latest_game.ply_count) if latest_game else 0
+            latest_done = bool(latest_game.done) if latest_game else False
+            waiting_first = enabled and not latest_done and latest_ply == 0 and not running
+            waiting_opp = enabled and not latest_done and not self.clock_opponent_ready and not running
+
+            return {
+                "enabled": enabled,
+                "preset_id": self.time_control.get("preset_id", "unlimited"),
+                "category": self.time_control.get("category", "Unlimited"),
+                "label": self.time_control.get("label", "Unlimited"),
+                "initial_ms": int(self.time_control.get("initial_ms", 0)),
+                "increment_ms": int(self.time_control.get("increment_ms", 0)),
+                "remaining_ms": rem,
+                "active_player": int(self.clock_active_player) if running and self.clock_active_player is not None else None,
+                "running": running,
+                "waiting_for_first_move": waiting_first,
+                "waiting_for_opponent": waiting_opp,
+                "flagged_player": self.clock_flagged_player,
+                "server_time_ms": int(time.time() * 1000),
+            }
+
     def new_game(
         self,
         terrain_mode: str = "random",
@@ -1292,6 +1616,7 @@ class VisualizerSession:
         p1_sims: Optional[int] = None,
         p2_sims: Optional[int] = None,
         seed: Optional[int] = None,
+        time_control: Optional[Any] = None,
     ) -> Dict[str, Any]:
         with self.lock:
             if terrain_mode in TERRAIN_MODES:
@@ -1313,6 +1638,10 @@ class VisualizerSession:
             self.last_elo_update = None
             self.is_simulating = False
             self.saved_real_history = None
+            self.saved_sim_clock = None
+            self.game_review_cache = None
+            self.game_review_cache_key = None
+            self._reset_clock(time_control=time_control)
             return self._serialize_current_state()
 
     def update_settings(
@@ -1342,6 +1671,24 @@ class VisualizerSession:
         with self.lock:
             if self.is_simulating:
                 return self._serialize_current_state()
+            self.check_timeout()
+            rem_snap = list(self.clock_remaining_ms)
+            if (
+                self.time_control.get("enabled")
+                and self.clock_active_player is not None
+                and self.clock_turn_started_mono is not None
+            ):
+                active = int(self.clock_active_player)
+                elapsed_ms = max(0, int((time.monotonic() - self.clock_turn_started_mono) * 1000.0))
+                rem_snap[active] = max(0, rem_snap[active] - elapsed_ms)
+            self.saved_sim_clock = {
+                "remaining_ms": rem_snap,
+                "active_player": self.clock_active_player,
+                "flagged_player": self.clock_flagged_player,
+            }
+            self.clock_remaining_ms = rem_snap
+            self.clock_active_player = None
+            self.clock_turn_started_mono = None
             self.is_simulating = True
             self.saved_real_history = [
                 (g.clone(), m.copy() if m else None, a.copy() if a else None)
@@ -1367,6 +1714,11 @@ class VisualizerSession:
             if commit:
                 self.is_simulating = False
                 self.saved_real_history = None
+                self.saved_sim_clock = None
+                self.clock_active_player = None
+                self.clock_turn_started_mono = None
+                self.game_review_cache = None
+                self.game_review_cache_key = None
                 cur_game = self.history[self.cursor][0]
                 if cur_game.done:
                     self._check_and_record_match(cur_game)
@@ -1374,8 +1726,24 @@ class VisualizerSession:
                 if self.saved_real_history is not None:
                     self.history = self.saved_real_history
                     self.cursor = min(self.saved_real_cursor, len(self.history) - 1)
+                if self.saved_sim_clock is not None:
+                    self.clock_remaining_ms = list(self.saved_sim_clock["remaining_ms"])
+                    self.clock_flagged_player = self.saved_sim_clock["flagged_player"]
+                    saved_active = self.saved_sim_clock["active_player"]
+                    if (
+                        self.time_control.get("enabled")
+                        and saved_active is not None
+                        and self.history
+                        and not self.history[-1][0].done
+                    ):
+                        self.clock_active_player = int(saved_active)
+                        self.clock_turn_started_mono = time.monotonic()
+                    else:
+                        self.clock_active_player = None
+                        self.clock_turn_started_mono = None
                 self.is_simulating = False
                 self.saved_real_history = None
+                self.saved_sim_clock = None
             return self._serialize_current_state()
 
     def import_online_game(
@@ -1477,6 +1845,9 @@ class VisualizerSession:
                 self.match_session_id = uuid.uuid4().hex
                 self.match_recorded = False
                 self.last_elo_update = None
+                self.game_review_cache = None
+                self.game_review_cache_key = None
+                self._reset_clock(time_control=TIME_CONTROL_PRESETS["unlimited"])
                 state = self._serialize_current_state()
                 state["import_info"] = {
                     "mode": "terrain_only",
@@ -1564,6 +1935,9 @@ class VisualizerSession:
             self.cursor = len(self.history) - 1
             self.match_session_id = uuid.uuid4().hex
             self.match_recorded = True
+            self.game_review_cache = None
+            self.game_review_cache_key = None
+            self._reset_clock(time_control=TIME_CONTROL_PRESETS["unlimited"])
 
             state = self._serialize_current_state()
             state["import_info"] = {
@@ -1615,6 +1989,11 @@ class VisualizerSession:
             if game_before.done:
                 raise ValueError("Game is already finished.")
 
+            if not self.is_simulating and self.check_timeout():
+                return self._serialize_current_state()
+
+            now_mono = time.monotonic()
+            mover = int(game_before.current_player)
             next_game = game_before.clone()
             move_desc = self._describe_move(next_game, action)
             next_game.step(action)
@@ -1623,11 +2002,414 @@ class VisualizerSession:
             self.history = self.history[: self.cursor + 1]
             self.history.append((next_game, move_desc, None))
             self.cursor = len(self.history) - 1
+            self.game_review_cache = None
+            self.game_review_cache_key = None
 
-            if next_game.done and not self.is_simulating:
-                self._check_and_record_match(next_game)
+            if not self.is_simulating:
+                self._advance_clock_after_move(mover, next_game, now_mono)
+                if next_game.done:
+                    self._check_and_record_match(next_game)
 
             return self._serialize_current_state()
+
+    def _resolve_best_analysis_model(self) -> Optional[str]:
+        """Resolves the strongest available AlphaZero checkpoint for Game Review."""
+        if not self.checkpoint_dir or not os.path.isdir(self.checkpoint_dir):
+            return None
+        root = os.path.realpath(self.checkpoint_dir)
+        for candidate in (
+            "train_v8/best.pt",
+            "train_v7/best.pt",
+            "train_v6/best.pt",
+            "train_v5/best.pt",
+            "best.pt",
+        ):
+            norm_rel = os.path.normpath(candidate).lstrip("/\\")
+            cand_path = os.path.realpath(os.path.join(root, norm_rel))
+            if cand_path.startswith(root + os.sep) and os.path.isfile(cand_path):
+                return candidate
+            base_path = os.path.realpath(os.path.join(root, os.path.basename(norm_rel)))
+            if base_path.startswith(root + os.sep) and os.path.isfile(base_path):
+                return os.path.basename(norm_rel)
+
+        pts = self._discover_checkpoint_relpaths()
+        if not pts:
+            return None
+        if self.elo_db is not None:
+            best_ckpt = None
+            best_rating = -1.0
+            for rel in pts:
+                rating = max(
+                    self._get_agent_rating(f"{rel}:master"),
+                    self._get_agent_rating(f"{rel}:standard"),
+                    self._get_agent_rating(rel),
+                )
+                if rating > best_rating:
+                    best_rating = rating
+                    best_ckpt = rel
+            if best_ckpt is not None:
+                return best_ckpt
+        for rel in pts:
+            if os.path.basename(rel) == "best.pt":
+                return rel
+        return pts[0]
+
+    def _build_review_node_payload(
+        self,
+        game: TraversalGame,
+        root: MCTSNode,
+        ckpt_name: str,
+        meta: Dict[str, Any],
+        num_sims: int,
+    ) -> Dict[str, Any]:
+        assert (
+            root.legal_actions is not None
+            and root.N is not None
+            and root.W is not None
+            and root.P is not None
+        )
+        total_visits = int(np.sum(root.N))
+        root_q = root.get_root_q() if total_visits > 0 else float(np.clip(root.V, -1.0, 1.0))
+        raw_val = float(np.clip(root.V, -1.0, 1.0))
+        p = int(game.current_player)
+        p1_q = root_q if p == 0 else -root_q
+        p1_win_prob = 0.5 * (p1_q + 1.0)
+        cur_win_prob = 0.5 * (root_q + 1.0)
+
+        order = np.lexsort((-root.P, -root.N))
+        top_candidates: List[Dict[str, Any]] = []
+        for idx in order[:6]:
+            act = int(root.legal_actions[idx])
+            n_vis = int(root.N[idx])
+            w_sum = float(root.W[idx])
+            q_val = (w_sum / n_vis) if n_vis > 0 else float(root.V)
+            prior_p = float(root.P[idx])
+            share = (n_vis / total_visits) if total_visits > 0 else prior_p
+            desc = self._describe_move(game, act)
+            top_candidates.append(
+                {
+                    "action": act,
+                    "piece_idx": desc["piece_idx"],
+                    "piece_name": desc["piece_name"],
+                    "from_r": desc["from_r"],
+                    "from_c": desc["from_c"],
+                    "to_r": desc["to_r"],
+                    "to_c": desc["to_c"],
+                    "is_finish": desc["is_finish"],
+                    "captured": desc["captured"],
+                    "text": desc["text"],
+                    "short_text": _format_short_move(desc),
+                    "visits": n_vis,
+                    "policy_share": share,
+                    "prior": prior_p,
+                    "q_value": q_val,
+                    "win_prob": 0.5 * (q_val + 1.0),
+                }
+            )
+
+        best_action, _ = root.select_move_by_temperature(temperature=0.0, rng=self.rng)
+        best_cand = next((c for c in top_candidates if c["action"] == int(best_action)), None)
+        if best_cand is None and len(top_candidates) > 0:
+            best_cand = top_candidates[0]
+
+        second_gap = 0.0
+        if len(top_candidates) >= 2 and best_cand is not None:
+            others = [c["win_prob"] for c in top_candidates if c["action"] != best_cand["action"]]
+            if others:
+                second_gap = max(0.0, float(best_cand["win_prob"]) - float(max(others)))
+
+        analysis = {
+            "checkpoint": ckpt_name,
+            "iteration": meta.get("iteration", "?"),
+            "simulations": num_sims,
+            "elapsed_ms": 0.0,
+            "perspective_player": p,
+            "root_q": root_q,
+            "raw_value": raw_val,
+            "current_player_win_prob": cur_win_prob,
+            "p1_win_prob": p1_win_prob,
+            "top_moves": top_candidates,
+        }
+        return {
+            "p1_win_prob": p1_win_prob,
+            "p1_q": p1_q,
+            "best_move": best_cand,
+            "second_best_gap": second_gap,
+            "num_legal": int(len(root.legal_actions)),
+            "analysis": analysis,
+        }
+
+    def analyze_full_game(
+        self,
+        ckpt_name: Optional[str] = None,
+        num_sims: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Runs Chess.com-style full-game analysis across all plies using the strongest
+        AlphaZero checkpoint (`train_v8/best.pt` by default) with batched MCTS.
+        """
+        t0 = time.perf_counter()
+        with self.lock:
+            self.check_timeout()
+            history_snap = [
+                (g.clone(), dict(m) if m else None)
+                for (g, m, _) in self.history
+            ]
+            match_id = self.match_session_id
+
+        selected_ckpt = (
+            ckpt_name
+            if (ckpt_name and ckpt_name not in ("human", "heuristic"))
+            else self._resolve_best_analysis_model()
+        )
+        default_sims = 64 if self.device.type == "cuda" else 32
+        if num_sims is not None:
+            effective_sims = max(8, min(128, min(self.max_sims, int(num_sims))))
+        else:
+            effective_sims = max(8, min(default_sims, self.max_sims))
+
+        cache_key = (
+            match_id,
+            len(history_snap),
+            selected_ckpt or "heuristic:standard",
+            effective_sims,
+        )
+        with self.lock:
+            if self.game_review_cache is not None and self.game_review_cache_key == cache_key:
+                return self.game_review_cache
+
+        n_states = len(history_snap)
+        eval_results: Dict[int, Dict[str, Any]] = {}
+        eval_indices: List[int] = []
+        eval_games: List[TraversalGame] = []
+
+        for i, (g, _) in enumerate(history_snap):
+            if not g.done:
+                eval_indices.append(i)
+                eval_games.append(g)
+            elif i == n_states - 1 and g.termination_reason == "timeout":
+                # Evaluate board position of the last played move fairly (before timeout flag)
+                g_board = g.clone()
+                g_board.done = False
+                g_board.winner = None
+                g_board.termination_reason = ""
+                eval_indices.append(i)
+                eval_games.append(g_board)
+
+        if selected_ckpt is not None:
+            model, meta = self._get_or_load_model(selected_ckpt)
+            it_val = meta.get("iteration", "?")
+            if selected_ckpt.replace("\\", "/").startswith("train_v8/"):
+                model_label = f"AlphaZero v8 Best (Iter {it_val})"
+            else:
+                model_label = f"AlphaZero ({selected_ckpt})"
+
+            if eval_games:
+                x_s0, x_s1 = encode_both_static_tensors(history_snap[0][0].terrain)
+                x_pair = np.stack([x_s0, x_s1], axis=0)
+                with torch.inference_mode():
+                    t_pair = torch.from_numpy(x_pair).to(self.device)
+                    f_pair = model.encode_static(t_pair)
+                    f_static_pair = (f_pair[0:1], f_pair[1:2])
+
+                chunk_size = 32
+                for start in range(0, len(eval_games), chunk_size):
+                    chunk_games = eval_games[start : start + chunk_size]
+                    chunk_indices = eval_indices[start : start + chunk_size]
+                    roots = run_batched_mcts_roots(
+                        model=model,
+                        device=self.device,
+                        games=chunk_games,
+                        f_static_per_game=[f_static_pair] * len(chunk_games),
+                        num_simulations=effective_sims,
+                        add_dirichlet_noise=False,
+                        shaping_weight=1.0,
+                        v_tac_weight=0.30,
+                        rng=self.rng,
+                    )
+                    for idx_in_chunk, root in enumerate(roots):
+                        hist_i = chunk_indices[idx_in_chunk]
+                        eval_results[hist_i] = self._build_review_node_payload(
+                            chunk_games[idx_in_chunk],
+                            root,
+                            selected_ckpt,
+                            meta,
+                            effective_sims,
+                        )
+        else:
+            model_label = "Heuristic Standard (4-ply)"
+            for idx_i, g_eval in zip(eval_indices, eval_games):
+                chosen_act, an = self._run_heuristic_analysis(g_eval, "heuristic:standard")
+                top_moves = an.get("top_moves", [])
+                for tm in top_moves:
+                    tm["short_text"] = _format_short_move(tm)
+                best_cand = next((c for c in top_moves if c["action"] == chosen_act), top_moves[0] if top_moves else None)
+                second_gap = 0.0
+                if len(top_moves) >= 2 and best_cand is not None:
+                    others = [c["win_prob"] for c in top_moves if c["action"] != best_cand["action"]]
+                    if others:
+                        second_gap = max(0.0, float(best_cand["win_prob"]) - float(max(others)))
+                p = int(g_eval.current_player)
+                root_q = float(an["root_q"])
+                p1_q = root_q if p == 0 else -root_q
+                eval_results[idx_i] = {
+                    "p1_win_prob": float(an["p1_win_prob"]),
+                    "p1_q": p1_q,
+                    "best_move": best_cand,
+                    "second_best_gap": second_gap,
+                    "num_legal": int(len(g_eval.get_legal_actions())),
+                    "analysis": an,
+                }
+
+        # Exact terminal outcomes for non-timeout game endings
+        for i, (g, _) in enumerate(history_snap):
+            if g.done and i not in eval_results:
+                if g.winner == 0:
+                    p1_q, p1_wp = 1.0, 1.0
+                elif g.winner == 1:
+                    p1_q, p1_wp = -1.0, 0.0
+                else:
+                    p1_q, p1_wp = 0.0, 0.5
+                eval_results[i] = {
+                    "p1_win_prob": p1_wp,
+                    "p1_q": p1_q,
+                    "best_move": None,
+                    "second_best_gap": 0.0,
+                    "num_legal": 0,
+                    "analysis": None,
+                }
+
+        curve: List[Dict[str, Any]] = []
+        p_accs: List[List[float]] = [[], []]
+        p_counts: List[Dict[str, int]] = [
+            {c: 0 for c in _REVIEW_CLASSIFICATIONS},
+            {c: 0 for c in _REVIEW_CLASSIFICATIONS},
+        ]
+
+        for i, (g, move_desc) in enumerate(history_snap):
+            cur_eval = eval_results[i]
+            scores_i = [int(g.scores[0]), int(g.scores[1])]
+
+            if i == 0 or move_desc is None:
+                curve.append(
+                    {
+                        "ply": 0,
+                        "mover": None,
+                        "move_text": "Initial Position",
+                        "move_short": "Start",
+                        "p1_win_prob": round(float(cur_eval["p1_win_prob"]), 4),
+                        "board_p1_win_prob": round(float(cur_eval["p1_win_prob"]), 4),
+                        "p1_q": round(float(cur_eval["p1_q"]), 4),
+                        "win_prob_before": None,
+                        "win_prob_after": None,
+                        "win_prob_loss": 0.0,
+                        "move_accuracy": None,
+                        "classification": None,
+                        "is_best": False,
+                        "is_missed_win": False,
+                        "best_move_before": None,
+                        "best_move": cur_eval["best_move"],
+                        "scores": scores_i,
+                    }
+                )
+                continue
+
+            prev_eval = eval_results[i - 1]
+            mover = int(move_desc["player"])
+            played_action = int(move_desc["action"])
+            p1_before = float(prev_eval["p1_win_prob"])
+            board_p1_after = float(cur_eval["p1_win_prob"])
+
+            display_p1_prob = board_p1_after
+            display_p1_q = float(cur_eval["p1_q"])
+            if i == n_states - 1 and g.done and g.termination_reason == "timeout":
+                display_p1_prob = 1.0 if g.winner == 0 else (0.0 if g.winner == 1 else 0.5)
+                display_p1_q = 1.0 if g.winner == 0 else (-1.0 if g.winner == 1 else 0.0)
+
+            mover_win_before = p1_before if mover == 0 else (1.0 - p1_before)
+            mover_win_after = board_p1_after if mover == 0 else (1.0 - board_p1_after)
+
+            best_before = prev_eval["best_move"]
+            is_best = bool(best_before is not None and int(best_before["action"]) == played_action)
+            win_loss = 0.0 if is_best else max(0.0, mover_win_before - mover_win_after)
+
+            cls, is_missed_win = _classify_review_move(
+                win_prob_loss=win_loss,
+                is_best=is_best,
+                second_best_gap=float(prev_eval["second_best_gap"]),
+                num_legal=int(prev_eval["num_legal"]),
+                mover_win_before=mover_win_before,
+                mover_win_after=mover_win_after,
+            )
+            move_acc = _compute_move_accuracy(win_loss)
+            p_accs[mover].append(move_acc)
+            p_counts[mover][cls] += 1
+
+            curve.append(
+                {
+                    "ply": i,
+                    "mover": mover,
+                    "move_text": move_desc.get("text", ""),
+                    "move_short": _format_short_move(move_desc),
+                    "played_action": played_action,
+                    "p1_win_prob": round(display_p1_prob, 4),
+                    "board_p1_win_prob": round(board_p1_after, 4),
+                    "p1_q": round(display_p1_q, 4),
+                    "win_prob_before": round(mover_win_before, 4),
+                    "win_prob_after": round(mover_win_after, 4),
+                    "win_prob_loss": round(win_loss, 4),
+                    "move_accuracy": move_acc,
+                    "classification": cls,
+                    "is_best": is_best,
+                    "is_missed_win": is_missed_win,
+                    "best_move_before": best_before,
+                    "best_move": cur_eval["best_move"],
+                    "scores": scores_i,
+                }
+            )
+
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+
+        with self.lock:
+            if self.match_session_id == match_id and len(self.history) == n_states:
+                for i in range(n_states):
+                    an_obj = eval_results[i].get("analysis")
+                    if an_obj is not None:
+                        g_i, m_i, existing_an = self.history[i]
+                        if existing_an is None or int(existing_an.get("simulations", 0)) < effective_sims:
+                            self.history[i] = (g_i, m_i, an_obj)
+
+        last_g = history_snap[-1][0]
+        p1_summary = {
+            "accuracy": round(sum(p_accs[0]) / len(p_accs[0]), 1) if p_accs[0] else None,
+            "move_count": len(p_accs[0]),
+            "counts": p_counts[0],
+        }
+        p2_summary = {
+            "accuracy": round(sum(p_accs[1]) / len(p_accs[1]), 1) if p_accs[1] else None,
+            "move_count": len(p_accs[1]),
+            "counts": p_counts[1],
+        }
+
+        review_payload = {
+            "match_id": match_id,
+            "model_id": selected_ckpt or "heuristic:standard",
+            "model_label": model_label,
+            "simulations": effective_sims,
+            "elapsed_ms": elapsed_ms,
+            "total_plies": max(0, n_states - 1),
+            "winner": int(last_g.winner) if last_g.done and last_g.winner is not None else None,
+            "termination_reason": last_g.termination_reason if last_g.done else None,
+            "players": [p1_summary, p2_summary],
+            "curve": curve,
+        }
+
+        with self.lock:
+            if self.match_session_id == match_id and len(self.history) == n_states:
+                self.game_review_cache = review_payload
+                self.game_review_cache_key = cache_key
+
+        return review_payload
 
     def _run_mcts_analysis(
         self, game: TraversalGame, ckpt_name: str, num_sims: int
@@ -2029,6 +2811,8 @@ class VisualizerSession:
             self.history = self.history[: self.cursor + 1]
             self.history.append((next_game, move_desc, analysis))
             self.cursor = len(self.history) - 1
+            self.game_review_cache = None
+            self.game_review_cache_key = None
 
             if next_game.done and not self.is_simulating:
                 self._check_and_record_match(next_game)
@@ -2174,6 +2958,7 @@ class VisualizerSession:
 
     def _serialize_current_state(self) -> Dict[str, Any]:
         with self.lock:
+            self.check_timeout()
             game, last_move, analysis = self.history[self.cursor]
             inspector = compute_detailed_ui_inspector(game)
 
@@ -2197,8 +2982,11 @@ class VisualizerSession:
             move_log = [
                 item[1] for item in self.history[1:] if item[1] is not None
             ]
+            clock_snap = self.get_clock_snapshot()
 
             return {
+                "match_id": self.match_session_id,
+                "match_done": self.is_match_finished,
                 "cursor": self.cursor,
                 "max_cursor": len(self.history) - 1,
                 "ply_count": int(game.ply_count),
@@ -2215,6 +3003,13 @@ class VisualizerSession:
                 "last_move": last_move,
                 "analysis": analysis,
                 "move_log": move_log,
+                "clock": clock_snap,
+                "time_control_presets": TIME_CONTROL_PRESETS_LIST,
+                "has_game_review": bool(
+                    self.game_review_cache is not None
+                    and self.game_review_cache_key is not None
+                    and self.game_review_cache_key[0] == self.match_session_id
+                ),
                 "simulation_mode": {
                     "active": bool(self.is_simulating),
                     "sim_start_ply": int(self.sim_start_ply) if self.is_simulating else None,
@@ -2376,8 +3171,25 @@ class VisualizerHTTPHandler(BaseHTTPRequestHandler):
                     p1_sims=body.get("p1_sims"),
                     p2_sims=body.get("p2_sims"),
                     seed=body.get("seed"),
+                    time_control=body.get("time_control"),
                 )
                 self._send_json(state)
+                return
+
+            if parsed.path == "/api/time_control":
+                state = SESSION.set_time_control(
+                    time_control=body.get("time_control"),
+                    restart=bool(body.get("restart", False)),
+                )
+                self._send_json(state)
+                return
+
+            if parsed.path == "/api/game_review":
+                review = SESSION.analyze_full_game(
+                    ckpt_name=body.get("checkpoint"),
+                    num_sims=body.get("num_sims"),
+                )
+                self._send_json(review)
                 return
 
             if parsed.path == "/api/settings":

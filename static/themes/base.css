@@ -1634,6 +1634,10 @@ body.is-recording-video #fpsOverlayBadge {
   max-width: 640px;
 }
 
+.modal-box-sm {
+  max-width: 440px;
+}
+
 .modal-box-shortcuts {
   max-width: 740px;
 }
@@ -2472,10 +2476,559 @@ body.is-recording-video #fpsOverlayBadge {
   }
 }
 
+/* --------------------------------------------------------------------------
+   1v1 Clocks, Time Control Modal, Winner Modal & Chess.com-Style Game Review
+   -------------------------------------------------------------------------- */
+.clock-pill {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.clock-pill.clock-active-p1 {
+  border-color: var(--p1-color);
+  background: var(--toggle-active-bg);
+  color: var(--p1-color);
+}
+
+.clock-pill.clock-active-p2 {
+  border-color: var(--p2-color);
+  background: rgba(217, 115, 106, 0.14);
+  color: var(--p2-color);
+}
+
+.clock-pill.clock-low {
+  border-color: var(--accent-gold);
+  background: var(--accent-gold-bg);
+  color: var(--accent-gold);
+}
+
+.clock-pill.clock-flagged {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.stage-clock-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  flex-wrap: wrap;
+}
+
+.stage-clock-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.stage-clock-name {
+  font-weight: 700;
+  color: var(--text-main);
+  max-width: 125px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-clock-center {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.stage-clock-mode {
+  font-weight: 700;
+  color: var(--text-strong, var(--text-main));
+}
+
+.stage-clock-hint {
+  color: var(--text-muted);
+}
+
+.btn-summary-pill {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  border-color: var(--accent-gold-border, var(--accent-gold));
+  background: var(--accent-gold-bg);
+  color: var(--accent-gold);
+}
+
+.btn-summary-pill:hover:not(:disabled) {
+  border-color: var(--accent-gold);
+  filter: brightness(1.08);
+}
+
+/* Time Control Setup Modal */
+.time-modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.time-create-extras {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.time-field-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.time-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.time-preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 6px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-main);
+}
+
+.time-preset-btn .tc-name {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-strong, var(--text-main));
+}
+
+.time-preset-btn .tc-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.time-preset-btn.selected {
+  background: var(--toggle-active-bg);
+  border-color: var(--toggle-active-border);
+}
+
+.time-preset-btn.selected .tc-name,
+.time-preset-btn.selected .tc-sub {
+  color: var(--toggle-active-ink, var(--p1-color));
+}
+
+.custom-time-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.custom-time-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.custom-time-preview-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+
+.custom-time-error {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+/* End-of-Game Winner Modal */
+.gameover-box {
+  overflow: hidden;
+}
+
+.gameover-accent {
+  height: 4px;
+  width: 100%;
+  background: var(--accent-gold);
+}
+
+.gameover-accent.winner-p1 {
+  background: var(--p1-color);
+}
+
+.gameover-accent.winner-p2 {
+  background: var(--p2-color);
+}
+
+.gameover-accent.winner-draw {
+  background: var(--accent-gold);
+}
+
+.gameover-body {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.gameover-hero {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.gameover-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong, var(--border));
+  color: var(--accent-gold);
+  margin-bottom: 2px;
+}
+
+.gameover-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text-strong, var(--text-main));
+}
+
+.gameover-subtitle {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.gameover-reason {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.gameover-scoreboard {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.gameover-player-box {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: center;
+}
+
+.gameover-player-box.p1 {
+  border-top: 2px solid var(--p1-color);
+}
+
+.gameover-player-box.p2 {
+  border-top: 2px solid var(--p2-color);
+}
+
+.gameover-player-box.is-winner {
+  border-color: var(--accent-gold);
+  background: var(--accent-gold-bg);
+}
+
+.gameover-p-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gameover-p-score {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  color: var(--text-strong, var(--text-main));
+}
+
+.gameover-p-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.gameover-meta-strip {
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+}
+
+.gameover-elo-row {
+  text-align: center;
+  font-size: 11.5px;
+  background: var(--accent-gold-bg);
+  border: 1px solid var(--accent-gold-border, var(--accent-gold));
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+}
+
+.gameover-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.gameover-review-cta {
+  grid-column: span 2;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.gameover-dismiss-btn {
+  grid-column: span 2;
+}
+
+/* Chess.com-Style Game Review Card & Winning Curve */
+.btn-review {
+  width: 100%;
+  justify-content: center;
+  font-weight: 700;
+  border-color: var(--accent-gold-border, var(--border));
+  background: var(--accent-gold-bg);
+  color: var(--accent-gold);
+}
+
+.btn-review:hover:not(:disabled) {
+  border-color: var(--accent-gold);
+  filter: brightness(1.07);
+}
+
+.review-loading-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  color: var(--text-main);
+}
+
+.review-accuracy-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.review-acc-box {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-acc-box.p1 {
+  border-left: 2px solid var(--p1-color);
+}
+
+.review-acc-box.p2 {
+  border-left: 2px solid var(--p2-color);
+}
+
+.review-acc-name {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-acc-val {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-strong, var(--text-main));
+}
+
+.win-curve-wrap {
+  position: relative;
+  width: 100%;
+  height: 118px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+#winCurveCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.win-curve-tooltip {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  pointer-events: none;
+  background: var(--bg-overlay, var(--bg-panel));
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius-sm);
+  padding: 3px 7px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--text-strong, var(--text-main));
+  box-shadow: var(--shadow-banner);
+  max-width: 78%;
+}
+
+.review-coach-box {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  margin-bottom: 6px;
+}
+
+.review-best-btn {
+  width: 100%;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+}
+
+.review-cls-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.cls-great { background: rgba(92, 168, 230, 0.16); color: #5ca8e6; border: 1px solid rgba(92, 168, 230, 0.45); }
+.cls-best { background: rgba(105, 176, 130, 0.16); color: #69b082; border: 1px solid rgba(105, 176, 130, 0.45); }
+.cls-excellent { background: rgba(139, 195, 127, 0.16); color: #8bc37f; border: 1px solid rgba(139, 195, 127, 0.42); }
+.cls-good { background: rgba(156, 179, 152, 0.14); color: #9cb398; border: 1px solid rgba(156, 179, 152, 0.36); }
+.cls-inaccuracy { background: rgba(212, 163, 72, 0.16); color: #d4a348; border: 1px solid rgba(212, 163, 72, 0.45); }
+.cls-mistake { background: rgba(212, 138, 44, 0.18); color: #d48a2c; border: 1px solid rgba(212, 138, 44, 0.48); }
+.cls-blunder { background: rgba(220, 109, 100, 0.18); color: #dc6d64; border: 1px solid rgba(220, 109, 100, 0.48); }
+
+.review-breakdown-table {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-bd-row {
+  display: grid;
+  grid-template-columns: 36px 1fr 36px;
+  align-items: center;
+  padding: 2px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.review-bd-cell {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.review-bd-cell.clickable {
+  cursor: pointer;
+  color: var(--text-main);
+}
+
+.review-bd-cell.clickable:hover {
+  text-decoration: underline;
+  color: var(--accent-gold);
+}
+
+.review-bd-label {
+  text-align: center;
+  font-weight: 600;
+}
+
+.log-review-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
 @media (max-width: 720px) {
   .shortcuts-grid,
-  .import-actions {
+  .import-actions,
+  .time-create-extras,
+  .custom-time-inputs,
+  .gameover-scoreboard,
+  .gameover-actions {
     grid-template-columns: 1fr;
+  }
+
+  .time-preset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gameover-review-cta,
+  .gameover-dismiss-btn {
+    grid-column: span 1;
   }
 
   .brand-sub,

@@ -1,6 +1,10 @@
+import time
 import pytest
 import numpy as np
+import torch
 
+from elo_system import EloDatabase
+from model import TraversalDualStemNet
 from traversal_env import (
     TraversalGame,
     PIECE_NAMES,
@@ -16,6 +20,8 @@ from visualizer import (
     compute_piece_finish_path,
     compute_detailed_ui_inspector,
     _compute_single_player_inspector,
+    normalize_time_control,
+    TIME_CONTROL_PRESETS,
 )
 
 
@@ -153,3 +159,148 @@ class TestSimulationMode:
         committed_state = session.exit_simulation(commit=True)
         assert committed_state["simulation_mode"]["active"] is False
         assert committed_state["ply_count"] == initial_ply + 1
+
+
+class TestTimeControlAndClocks:
+    def test_preset_and_custom_normalization(self):
+        unlim = normalize_time_control(None)
+        assert unlim["enabled"] is False
+        assert unlim["preset_id"] == "unlimited"
+
+        blitz = normalize_time_control("blitz_5_3")
+        assert blitz["enabled"] is True
+        assert blitz["initial_ms"] == 300_000
+        assert blitz["increment_ms"] == 3_000
+        assert blitz["label"] == "Blitz 5+3"
+
+        custom = normalize_time_control({"preset_id": "custom", "initial_seconds": 90, "increment_seconds": 2})
+        assert custom["enabled"] is True
+        assert custom["preset_id"] == "custom"
+        assert custom["initial_ms"] == 90_000
+        assert custom["increment_ms"] == 2_000
+        assert custom["label"] == "Custom 1:30+2"
+
+        clamped_low = normalize_time_control({"preset_id": "custom", "initial_ms": 1000, "increment_ms": -5})
+        assert clamped_low["initial_ms"] == 10_000
+        assert clamped_low["increment_ms"] == 0
+
+        for tc in TIME_CONTROL_PRESETS.values():
+            assert isinstance(tc["label"], str) and len(tc["label"]) > 0
+
+    def test_clock_starts_after_move_1_and_applies_increment(self, tmp_path):
+        session = VisualizerSession(
+            checkpoint_dir=str(tmp_path / "ckpts"),
+            elo_db=EloDatabase(db_path=str(tmp_path / "elo.json")),
+        )
+        state = session.new_game(
+            terrain_mode="flat",
+            p1_agent="human",
+            p2_agent="human",
+            time_control={"preset_id": "custom", "initial_ms": 20_000, "increment_ms": 2_000},
+        )
+        assert state["clock"]["enabled"] is True
+        assert state["clock"]["running"] is False
+        assert state["clock"]["waiting_for_first_move"] is True
+        assert state["clock"]["remaining_ms"] == [20_000, 20_000]
+
+        # Move 1 by P1 starts P2's clock
+        p0_act = state["inspector"]["players_pieces"][0][0]["legal_moves"][0]["action"]
+        st1 = session.apply_human_move(p0_act)
+        assert st1["clock"]["running"] is True
+        assert st1["clock"]["active_player"] == 1
+        assert st1["clock"]["waiting_for_first_move"] is False
+
+        # Wait briefly, then P2 moves -> P2 gets +2000ms increment, P1 clock starts
+        time.sleep(0.05)
+        p1_act = st1["inspector"]["players_pieces"][1][0]["legal_moves"][0]["action"]
+        st2 = session.apply_human_move(p1_act)
+        assert st2["clock"]["active_player"] == 0
+        assert st2["clock"]["remaining_ms"][1] > 21_500
+
+    def test_clock_timeout_and_simulation_pause(self, tmp_path):
+        session = VisualizerSession(
+            checkpoint_dir=str(tmp_path / "ckpts"),
+            elo_db=EloDatabase(db_path=str(tmp_path / "elo.json")),
+        )
+        state = session.new_game(
+            terrain_mode="flat",
+            p1_agent="human",
+            p2_agent="human",
+            time_control={"preset_id": "custom", "initial_ms": 10_000, "increment_ms": 0},
+        )
+        p0_act = state["inspector"]["players_pieces"][0][0]["legal_moves"][0]["action"]
+        session.apply_human_move(p0_act)
+
+        # Simulation mode pauses live clock and restores it on discard
+        sim_st = session.start_simulation()
+        assert sim_st["clock"]["running"] is False
+        exit_st = session.exit_simulation(commit=False)
+        assert exit_st["clock"]["running"] is True
+        assert exit_st["clock"]["active_player"] == 1
+
+        # Simulate elapsed time past P2's remaining budget
+        with session.lock:
+            session.clock_remaining_ms[1] = 30
+            session.clock_turn_started_mono = time.monotonic() - 0.1
+
+        final_st = session._serialize_current_state()
+        assert final_st["done"] is True
+        assert final_st["match_done"] is True
+        assert final_st["winner"] == 0
+        assert final_st["termination_reason"] == "timeout"
+        assert final_st["clock"]["flagged_player"] == 1
+        assert final_st["clock"]["remaining_ms"][1] == 0
+
+
+class TestFullGameReview:
+    def test_best_model_resolution_prefers_v8_and_generates_win_curve(self, tmp_path):
+        ckpt_dir = tmp_path / "ckpts"
+        for rel in ("train_v6/best.pt", "train_v8/best.pt"):
+            m = TraversalDualStemNet(value_head_type="gap", encoder_version="v2")
+            dst = ckpt_dir / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            torch.save({"model_state_dict": m.state_dict(), "model_config": m.get_config(), "iteration": 555}, dst)
+
+        session = VisualizerSession(
+            checkpoint_dir=str(ckpt_dir),
+            elo_db=EloDatabase(db_path=str(tmp_path / "elo.json")),
+            device="cpu",
+        )
+        assert session._resolve_best_analysis_model() == "train_v8/best.pt"
+
+        st = session.new_game(
+            terrain_mode="flat",
+            p1_agent="human",
+            p2_agent="human",
+            time_control={"preset_id": "custom", "initial_ms": 10_000, "increment_ms": 0},
+        )
+        for _ in range(3):
+            p = st["current_player"]
+            act = next(m["action"] for pc in st["inspector"]["players_pieces"][p] for m in pc["legal_moves"] if m["action"] is not None)
+            st = session.apply_human_move(act)
+
+        # Force timeout on final turn to test fair board evaluation of move #3
+        with session.lock:
+            session.clock_remaining_ms[1] = 10
+            session.clock_turn_started_mono = time.monotonic() - 0.05
+        st_end = session._serialize_current_state()
+        assert st_end["termination_reason"] == "timeout"
+
+        review = session.analyze_full_game(num_sims=8)
+        assert review["model_id"] == "train_v8/best.pt"
+        assert "AlphaZero v8 Best" in review["model_label"]
+        assert review["total_plies"] == 3
+        assert len(review["curve"]) == 4
+        assert review["curve"][0]["ply"] == 0
+        for pt in review["curve"]:
+            assert 0.0 <= pt["p1_win_prob"] <= 1.0
+        for pt in review["curve"][1:]:
+            assert pt["classification"] in ("great", "best", "excellent", "good", "inaccuracy", "mistake", "blunder")
+            assert 0.0 <= pt["move_accuracy"] <= 100.0
+        assert review["players"][0]["move_count"] == 2
+        assert review["players"][1]["move_count"] == 1
+        assert 0.0 <= review["players"][0]["accuracy"] <= 100.0
+
+        # Cached on repeat call
+        review_cached = session.analyze_full_game(num_sims=8)
+        assert review_cached is review

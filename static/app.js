@@ -262,7 +262,7 @@ function toggleShortcutsModal() {
 }
 
 function isAnyModalOpen() {
-  return ["eloModal", "importModal", "shortcutsModal"].some((id) => {
+  return ["eloModal", "importModal", "shortcutsModal", "timeControlModal", "gameOverModal"].some((id) => {
     const el = document.getElementById(id);
     return el && el.classList.contains("open");
   });
@@ -331,6 +331,23 @@ let fpsUpdateTimerId = null;
 let fpsLastRecordedTime = 0;
 const DEFAULT_DOC_TITLE = typeof document !== "undefined" ? document.title : "Traversal";
 let showPieceFinishPath = false;
+
+// 1v1 Clocks, Time Control Modal, Winner Modal & Full-Game Review state
+let clockSyncedAtPerfMs = performance.now();
+let clockTickerId = null;
+let clockFlagCheckPly = -1;
+let timeControlModalMode = "create_friend"; // "create_friend" | "configure_room" | "configure_local"
+let selectedTimePresetId = "blitz_5_0";
+
+let lastShownGameOverMatchId = null;
+let gameOverModalTimer = null;
+
+let gameReviewData = null;
+let gameReviewMatchId = null;
+let gameReviewLoading = false;
+let winCurveHoverPly = null;
+let winCurveDragging = false;
+let reviewHighlightBestMove = null;
 
 function getSelectedPieceInfo() {
   if (!appState || selectedPlayer === null || selectedPieceIdx === null) return null;
@@ -406,6 +423,8 @@ function resolveApiEndpoint(endpoint) {
     "/api/simulation/exit": `/api/rooms/${activeRoomId}/simulation/exit`,
     "/api/analytics": `/api/rooms/${activeRoomId}/analytics`,
     "/api/elo/player_name": `/api/rooms/${activeRoomId}/player_name`,
+    "/api/time_control": `/api/rooms/${activeRoomId}/time_control`,
+    "/api/game_review": `/api/rooms/${activeRoomId}/game_review`,
   };
   return roomMap[endpoint] || endpoint;
 }
@@ -480,6 +499,10 @@ function applyIncomingRoomState(nextState) {
   const isNewMove = prevPly >= 0 && nextPly > prevPly && nextState.last_move;
   lastObservedPly = nextPly;
   appState = nextState;
+  if (gameReviewMatchId && appState.match_id && appState.match_id !== gameReviewMatchId) {
+    resetGameReviewState();
+  }
+  syncClockFromState();
   if (isNewMove) {
     playChessMoveSound(appState.last_move);
   }
@@ -487,6 +510,7 @@ function applyIncomingRoomState(nextState) {
   syncControlsFromState();
   autoSelectDefaultPiece();
   renderAll();
+  maybeTriggerGameOverModal();
   scheduleAiIfNeeded();
 }
 
@@ -720,6 +744,10 @@ async function fetchInitialState() {
     }
 
     lastObservedPly = appState ? appState.ply_count : 0;
+    if (appState && (appState.done || appState.match_done) && appState.match_id) {
+      lastShownGameOverMatchId = appState.match_id;
+    }
+    syncClockFromState();
     populateAgentDropdowns();
     syncControlsFromState();
     syncCameraUi();
@@ -746,6 +774,10 @@ async function fetchInitialState() {
   const res = await fetch("/api/state");
   appState = await res.json();
   lastObservedPly = appState.ply_count;
+  if (appState && (appState.done || appState.match_done) && appState.match_id) {
+    lastShownGameOverMatchId = appState.match_id;
+  }
+  syncClockFromState();
   populateAgentDropdowns();
   syncControlsFromState();
   syncCameraUi();
@@ -762,9 +794,14 @@ function setBusy(flag) {
   if (flag) sp.classList.add("visible");
   else sp.classList.remove("visible");
   document.getElementById("newGameBtn").disabled = flag;
-  const isFriendLive = Boolean(appState && appState.room && appState.room.mode === "friend" && !appState.done);
-  document.getElementById("analyzeBtn").disabled = flag || isFriendLive || (appState && appState.done);
-  document.getElementById("stepAiBtn").disabled = flag || isFriendLive || (appState && appState.done);
+  const matchDone = Boolean(appState && (appState.match_done || appState.done));
+  const isFriendLive = Boolean(appState && appState.room && appState.room.mode === "friend" && !matchDone);
+  document.getElementById("analyzeBtn").disabled = flag || isFriendLive || Boolean(appState && appState.done);
+  document.getElementById("stepAiBtn").disabled = flag || isFriendLive || Boolean(appState && appState.done);
+  const revBtn = document.getElementById("gameReviewBtn");
+  if (revBtn) {
+    revBtn.disabled = flag || gameReviewLoading || isFriendLive || !appState || appState.max_cursor < 1;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1124,6 +1161,7 @@ function toggleAutoPlay(forceState) {
 
 async function triggerAiMove() {
   if (isBusy || !appState || appState.done || isFriendMode()) return;
+  reviewHighlightBestMove = null;
   try {
     setBusy(true);
     renderStatusBanner();
@@ -1140,6 +1178,7 @@ async function triggerAiMove() {
 
 async function executeHumanAction(action) {
   if (isBusy || !appState || appState.done || !canLocalUserActInRoom()) return;
+  reviewHighlightBestMove = null;
   try {
     setBusy(true);
     const nextState = await apiPost("/api/move", { action });
@@ -1160,8 +1199,10 @@ function renderFriendRoomBanner() {
   const banner = document.getElementById("friendRoomBanner");
   const codeEl = document.getElementById("friendRoomCode");
   const roleEl = document.getElementById("friendRoleBadge");
+  const timeBadgeEl = document.getElementById("friendTimeBadge");
   const presEl = document.getElementById("friendPresenceBadge");
   const swapSeatsBtn = document.getElementById("friendSwapSeatsBtn");
+  const changeTimeBtn = document.getElementById("friendChangeTimeBtn");
   const p1Sel = document.getElementById("p1AgentSelect");
   const p2Sel = document.getElementById("p2AgentSelect");
   const p1Sims = document.getElementById("p1SimsInput");
@@ -1169,6 +1210,7 @@ function renderFriendRoomBanner() {
   const swapSidesBtn = document.getElementById("swapSidesBtn");
   const newGameBtn = document.getElementById("newGameBtn");
   const analyzeBtn = document.getElementById("analyzeBtn");
+  const reviewBtn = document.getElementById("gameReviewBtn");
   const simBtn = document.getElementById("toggleSimulationBtn");
   const analViewBtn = document.getElementById("viewModeAnalyticsBtn");
 
@@ -1180,12 +1222,18 @@ function renderFriendRoomBanner() {
     if (simBtn) simBtn.disabled = false;
     if (analViewBtn) analViewBtn.disabled = false;
     if (analyzeBtn) analyzeBtn.disabled = isBusy || Boolean(appState && appState.done);
+    if (reviewBtn) reviewBtn.disabled = isBusy || gameReviewLoading || !appState || appState.max_cursor < 1;
     return;
   }
 
   const r = appState.room;
   if (banner) banner.style.display = "flex";
   if (codeEl) codeEl.textContent = r.room_id;
+
+  if (timeBadgeEl) {
+    const clk = appState.clock;
+    timeBadgeEl.textContent = clk && clk.enabled ? clk.label : "Unlimited";
+  }
 
   if (roleEl) {
     if (r.seat === 0) {
@@ -1216,13 +1264,16 @@ function renderFriendRoomBanner() {
 
   const isPlayer = r.seat === 0 || r.seat === 1;
   if (swapSeatsBtn) swapSeatsBtn.disabled = !isPlayer || isBusy;
+  if (changeTimeBtn) changeTimeBtn.disabled = !isPlayer || isBusy;
   if (newGameBtn) newGameBtn.disabled = !isPlayer || isBusy;
   [p1Sel, p2Sel, p1Sims, p2Sims, swapSidesBtn].forEach((el) => {
     if (el) el.disabled = true;
   });
 
-  const lockPostGameTools = !appState.done;
+  const matchDone = Boolean(appState.match_done || appState.done);
+  const lockPostGameTools = !matchDone;
   if (analyzeBtn) analyzeBtn.disabled = isBusy || appState.done || lockPostGameTools;
+  if (reviewBtn) reviewBtn.disabled = isBusy || gameReviewLoading || lockPostGameTools || appState.max_cursor < 1;
   if (simBtn) simBtn.disabled = lockPostGameTools;
   if (analViewBtn) analViewBtn.disabled = lockPostGameTools;
 }
@@ -1230,16 +1281,19 @@ function renderFriendRoomBanner() {
 function renderAll() {
   if (!appState) return;
   renderFriendRoomBanner();
+  renderClockDisplays();
   renderStatusBanner();
   renderSimulationBanner();
   renderPlayerCards();
   renderSelectedPiecePanel();
   renderHoverInspector();
   renderAnalysisPanel();
+  renderGameReviewPanel();
   renderMoveLog();
   updateHighContrastUi();
   drawBoard();
-  if (analyticsActive && isAnalyticsStale() && !analyticsLoading && (!isFriendMode() || appState.done)) {
+  const matchDone = Boolean(appState.match_done || appState.done);
+  if (analyticsActive && isAnalyticsStale() && !analyticsLoading && (!isFriendMode() || matchDone)) {
     fetchAnalytics();
   }
 }
@@ -1279,6 +1333,11 @@ function renderStatusBanner() {
   document.getElementById("terrainModeLabel").textContent = appState.terrain_mode;
 
   const alertBanner = document.getElementById("eloAlertBanner");
+  const summaryBtn = document.getElementById("openGameOverBtn");
+  const matchDone = Boolean(appState && (appState.match_done || appState.done));
+  if (summaryBtn) {
+    summaryBtn.style.display = matchDone ? "inline-flex" : "none";
+  }
 
   if (appState.done) {
     const reasonMap = {
@@ -1288,14 +1347,16 @@ function renderStatusBanner() {
       no_legal_moves: "Opponent Has No Legal Moves",
       ply_limit: "200-Ply Limit Tiebreaker",
       threefold_repetition: "Threefold Repetition Draw",
+      timeout: "Time Expired",
     };
     const rText = reasonMap[appState.termination_reason] || appState.termination_reason || "";
+    const pNames = getPlayerDisplayNames();
     if (appState.winner === 0) {
       dot.style.background = "var(--p1-color)";
-      txt.innerHTML = `<span style="color:var(--p1-color); font-weight:700;">Player 1 Wins</span> — ${escapeHtml(rText)}`;
+      txt.innerHTML = `<span style="color:var(--p1-color); font-weight:700;">${escapeHtml(pNames[0])} Wins</span> — ${escapeHtml(rText)}`;
     } else if (appState.winner === 1) {
       dot.style.background = "var(--p2-color)";
-      txt.innerHTML = `<span style="color:var(--p2-color); font-weight:700;">Player 2 Wins</span> — ${escapeHtml(rText)}`;
+      txt.innerHTML = `<span style="color:var(--p2-color); font-weight:700;">${escapeHtml(pNames[1])} Wins</span> — ${escapeHtml(rText)}`;
     } else {
       dot.style.background = "var(--accent-gold)";
       txt.innerHTML = `<span style="color:var(--accent-gold); font-weight:700;">Draw Game</span> — ${escapeHtml(rText)}`;
@@ -1770,12 +1831,20 @@ function renderAnalysisPanel() {
 function renderMoveLog() {
   const logEl = document.getElementById("moveLog");
   logEl.innerHTML = "";
+  const activeReview =
+    gameReviewData &&
+    appState &&
+    gameReviewData.match_id === appState.match_id &&
+    Array.isArray(gameReviewData.curve)
+      ? gameReviewData.curve
+      : null;
 
   const startDiv = document.createElement("div");
   startDiv.className = "log-entry" + (appState.cursor === 0 ? " active-ply" : "");
   startDiv.innerHTML = `<span>0. Initial Board Setup</span>`;
   startDiv.onclick = async () => {
     toggleAutoPlay(false);
+    reviewHighlightBestMove = null;
     appState = await apiPost("/api/jump", { cursor: 0 });
     autoSelectDefaultPiece();
     renderAll();
@@ -1787,11 +1856,20 @@ function renderMoveLog() {
     const div = document.createElement("div");
     div.className = "log-entry" + (appState.cursor === curIdx ? " active-ply" : "");
     const pColor = m.player === 0 ? "var(--p1-color)" : "var(--p2-color)";
+    let revTagHtml = "";
+    const pt = activeReview && activeReview[curIdx] ? activeReview[curIdx] : null;
+    if (pt && pt.classification) {
+      const clsMeta = REVIEW_CLASS_META[pt.classification] || REVIEW_CLASS_META.good;
+      const pct = (pt.p1_win_prob * 100).toFixed(0);
+      revTagHtml = `<span class="log-review-tag"><span class="review-cls-badge ${clsMeta.css}">${escapeHtml(clsMeta.short)}</span><span class="muted-hint tabular" style="font-size:10px;">${pct}%</span></span>`;
+    }
     div.innerHTML = `
       <span><strong style="color:${pColor};">#${m.ply}</strong> ${escapeHtml(m.text)}</span>
+      ${revTagHtml}
     `;
     div.onclick = async () => {
       toggleAutoPlay(false);
+      reviewHighlightBestMove = null;
       appState = await apiPost("/api/jump", { cursor: curIdx });
       autoSelectDefaultPiece();
       renderAll();
@@ -2909,6 +2987,20 @@ function drawBoard() {
   }
   if (hoveredCandidate) {
     drawCandidateArrows([hoveredCandidate], true);
+  }
+  if (reviewHighlightBestMove) {
+    const bm = reviewHighlightBestMove;
+    const fromPt = getCellCenter(bm.from_r, bm.from_c);
+    let toPt = null;
+    if (bm.is_finish) {
+      const fz = finishZones.find((z) => z.player === appState.current_player);
+      if (fz) toPt = fz.center;
+    } else {
+      toPt = getCellCenter(bm.to_r, bm.to_c);
+    }
+    if (fromPt && toPt) {
+      drawArrow(fromPt.x, fromPt.y - 6, toPt.x, toPt.y - 6, 4.6, "#69b082");
+    }
   }
 
   ctx.restore();
@@ -4637,44 +4729,25 @@ async function copyFriendInviteLink() {
 
 const createFriendBtn = document.getElementById("createFriendRoomBtn");
 if (createFriendBtn) {
-  createFriendBtn.addEventListener("click", async () => {
+  createFriendBtn.addEventListener("click", () => {
     if (!multiRoomEnabled || isBusy) return;
-    toggleAutoPlay(false);
-    setBusy(true);
-    try {
-      const lStore = typeof localStorage !== "undefined" ? localStorage : null;
-      const sStore = typeof sessionStorage !== "undefined" ? sessionStorage : null;
-      const savedName = safeStorageGet(lStore, "traversal_player_name");
-      const created = await fetch("/api/rooms", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "friend",
-          terrain_mode: document.getElementById("terrainSelect").value,
-          player_name: savedName || "Player 1",
-        }),
-      });
-      if (!created.ok) throw new Error("Failed to create 1v1 room");
-      const data = await created.json();
-      activeRoomId = data.room_id;
-      roomClientToken = data.client_token;
-      const tokKey = `traversal_room_tok_${activeRoomId}`;
-      safeStorageSet(sStore, tokKey, roomClientToken);
-      safeStorageSet(lStore, tokKey, roomClientToken);
-      updateRoomUrlParam(activeRoomId);
-      analyticsData = null;
-      setAnalyticsMode(false);
-      lastObservedPly = data.state ? data.state.ply_count : 0;
-      applyIncomingRoomState(data.state);
-      connectRoomWebSocket();
-      setViewpoint(0, true);
-      await copyFriendInviteLink();
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setBusy(false);
-      renderAll();
-    }
+    openTimeControlModal("create_friend");
+  });
+}
+
+const friendChangeTimeBtn = document.getElementById("friendChangeTimeBtn");
+if (friendChangeTimeBtn) {
+  friendChangeTimeBtn.addEventListener("click", () => {
+    if (!multiRoomEnabled || !activeRoomId || isBusy) return;
+    openTimeControlModal("configure_room");
+  });
+}
+
+const openTimeControlBtn = document.getElementById("openTimeControlBtn");
+if (openTimeControlBtn) {
+  openTimeControlBtn.addEventListener("click", () => {
+    if (isBusy) return;
+    openTimeControlModal("configure_local");
   });
 }
 
@@ -4685,6 +4758,9 @@ const friendSwapBtn = document.getElementById("friendSwapSeatsBtn");
 if (friendSwapBtn) {
   friendSwapBtn.addEventListener("click", async () => {
     if (!multiRoomEnabled || !activeRoomId || isBusy) return;
+    reviewHighlightBestMove = null;
+    resetGameReviewState();
+    closeGameOverModal();
     setBusy(true);
     try {
       const res = await fetch(`/api/rooms/${activeRoomId}/swap_seats`, {
@@ -4714,6 +4790,9 @@ const leaveFriendBtn = document.getElementById("leaveFriendRoomBtn");
 if (leaveFriendBtn) {
   leaveFriendBtn.addEventListener("click", async () => {
     if (!multiRoomEnabled || isBusy) return;
+    reviewHighlightBestMove = null;
+    resetGameReviewState();
+    closeGameOverModal();
     setBusy(true);
     try {
       closeRoomWebSocket();
@@ -4751,6 +4830,9 @@ if (leaveFriendBtn) {
 
 document.getElementById("newGameBtn").addEventListener("click", async () => {
   toggleAutoPlay(false);
+  reviewHighlightBestMove = null;
+  resetGameReviewState();
+  closeGameOverModal();
   setBusy(true);
   try {
     const nextState = await apiPost("/api/new_game", {
@@ -4962,6 +5044,7 @@ let isScrubbing = false;
 async function jumpToStart() {
   if (isBusy || isScrubbing || !appState || appState.cursor <= 0) return;
   toggleAutoPlay(false);
+  reviewHighlightBestMove = null;
   isScrubbing = true;
   try {
     appState = await apiPost("/api/jump", { cursor: 0 });
@@ -4977,6 +5060,7 @@ async function jumpToStart() {
 async function jumpToEnd() {
   if (isBusy || isScrubbing || !appState || appState.cursor >= appState.max_cursor) return;
   toggleAutoPlay(false);
+  reviewHighlightBestMove = null;
   isScrubbing = true;
   try {
     appState = await apiPost("/api/jump", { cursor: appState.max_cursor });
@@ -4993,6 +5077,7 @@ async function jumpToEnd() {
 async function stepTimelineBackward() {
   if (isBusy || isScrubbing || !appState || appState.cursor <= 0) return;
   toggleAutoPlay(false);
+  reviewHighlightBestMove = null;
   isScrubbing = true;
   try {
     appState = await apiPost("/api/jump", { cursor: appState.cursor - 1 });
@@ -5008,6 +5093,7 @@ async function stepTimelineBackward() {
 async function stepTimelineForward() {
   if (isBusy || isScrubbing || !appState) return;
   toggleAutoPlay(false);
+  reviewHighlightBestMove = null;
   if (appState.cursor < appState.max_cursor) {
     isScrubbing = true;
     try {
@@ -5029,7 +5115,8 @@ async function stepTimelineForward() {
 }
 
 async function runAnalyzeHint() {
-  if (isBusy || !appState || appState.done || (isFriendMode() && !appState.done)) return;
+  const matchDone = Boolean(appState && (appState.match_done || appState.done));
+  if (isBusy || !appState || appState.done || (isFriendMode() && !matchDone)) return;
   try {
     setBusy(true);
     appState = await apiPost("/api/analyze", {});
@@ -5078,6 +5165,16 @@ function handleGlobalKeydown(e) {
 
   if (e.key === "Escape") {
     closeMobileDrawers();
+    const goModal = document.getElementById("gameOverModal");
+    if (goModal && goModal.classList.contains("open")) {
+      closeGameOverModal();
+      return;
+    }
+    const tcModal = document.getElementById("timeControlModal");
+    if (tcModal && tcModal.classList.contains("open")) {
+      closeTimeControlModal();
+      return;
+    }
     const scModal = document.getElementById("shortcutsModal");
     if (scModal && scModal.classList.contains("open")) {
       closeShortcutsModal();
@@ -5179,7 +5276,8 @@ window.addEventListener("keydown", handleGlobalKeydown);
 // ---------------------------------------------------------------------------
 async function toggleSimulationMode() {
   if (!appState || isBusy) return;
-  if (isFriendMode() && !appState.done) return;
+  const matchDone = Boolean(appState.match_done || appState.done);
+  if (isFriendMode() && !matchDone) return;
   const sim = appState.simulation_mode;
   if (sim && sim.active) {
     if (confirm("Exit Simulation Mode and discard simulated moves? Click OK to discard, or Cancel to stay in simulation.")) {
@@ -6374,11 +6472,1160 @@ function initAnalyticsSystem() {
 }
 
 // ---------------------------------------------------------------------------
+// 1v1 Timed Modes, Live Clocks, Winner Modal & Chess.com-Style Game Review
+// ---------------------------------------------------------------------------
+const REVIEW_CLASS_META = {
+  great: { label: "Great Move", short: "Great", css: "cls-great", color: "#5ca8e6" },
+  best: { label: "Best Move", short: "Best", css: "cls-best", color: "#69b082" },
+  excellent: { label: "Excellent", short: "Excel.", css: "cls-excellent", color: "#8bc37f" },
+  good: { label: "Good", short: "Good", css: "cls-good", color: "#9cb398" },
+  inaccuracy: { label: "Inaccuracy", short: "Inacc.", css: "cls-inaccuracy", color: "#d4a348" },
+  mistake: { label: "Mistake", short: "Mistake", css: "cls-mistake", color: "#d48a2c" },
+  blunder: { label: "Blunder", short: "Blunder", css: "cls-blunder", color: "#dc6d64" },
+};
+
+const REVIEW_CLASS_ORDER = ["great", "best", "excellent", "good", "inaccuracy", "mistake", "blunder"];
+
+function isLocalHuman1v1() {
+  return Boolean(
+    appState &&
+      !isFriendMode() &&
+      appState.settings &&
+      appState.settings.p1_agent === "human" &&
+      appState.settings.p2_agent === "human"
+  );
+}
+
+function getPlayerDisplayNames() {
+  if (!appState) return ["Player 1", "Player 2"];
+  if (isFriendMode() && appState.room) {
+    return [
+      appState.room.p1_name || "Player 1",
+      appState.room.p2_name || "Player 2",
+    ];
+  }
+  const s = appState.settings || {};
+  const hName = (appState.elo && appState.elo.human_player_name) || "Human";
+  const labelFor = (agId, fallback) => {
+    if (agId === "human") return hName;
+    if (!agId) return fallback;
+    if (agId.includes("heuristic")) return "Heuristic";
+    if (agId.includes("train_v8")) return "AlphaZero v8";
+    if (agId.includes("train_v6")) return "AlphaZero v6";
+    return agId.split(":")[0];
+  };
+  if (s.p1_agent === "human" && s.p2_agent === "human") {
+    return ["Player 1", "Player 2"];
+  }
+  return [labelFor(s.p1_agent, "Player 1"), labelFor(s.p2_agent, "Player 2")];
+}
+
+function formatClockMs(ms) {
+  const safeMs = Math.max(0, Math.round(ms));
+  if (safeMs < 20_000) {
+    const secs = Math.floor(safeMs / 1000);
+    const tenths = Math.floor((safeMs % 1000) / 100);
+    return `0:${String(secs).padStart(2, "0")}.${tenths}`;
+  }
+  const totalSec = Math.ceil(safeMs / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function getLiveClockRemainingMs(player) {
+  if (!appState || !appState.clock || !appState.clock.enabled) return 0;
+  const clk = appState.clock;
+  let rem = clk.remaining_ms ? clk.remaining_ms[player] : 0;
+  if (clk.running && clk.active_player === player) {
+    const elapsed = Math.max(0, performance.now() - clockSyncedAtPerfMs);
+    rem = Math.max(0, rem - elapsed);
+  }
+  return rem;
+}
+
+function syncClockFromState() {
+  clockSyncedAtPerfMs = performance.now();
+  if (appState && typeof appState.ply_count === "number" && clockFlagCheckPly !== appState.ply_count) {
+    clockFlagCheckPly = -1;
+  }
+  ensureClockTicker();
+}
+
+function ensureClockTicker() {
+  const shouldTick = Boolean(appState && appState.clock && appState.clock.enabled && appState.clock.running && !appState.done);
+  if (shouldTick && !clockTickerId) {
+    clockTickerId = setInterval(() => {
+      if (!appState || !appState.clock || !appState.clock.enabled || !appState.clock.running || appState.done) {
+        clearInterval(clockTickerId);
+        clockTickerId = null;
+        renderClockDisplays();
+        return;
+      }
+      renderClockDisplays();
+      const activeP = appState.clock.active_player;
+      if (activeP !== null && activeP !== undefined) {
+        const rem = getLiveClockRemainingMs(activeP);
+        if (rem <= 0 && clockFlagCheckPly !== appState.ply_count) {
+          clockFlagCheckPly = appState.ply_count;
+          if (roomWs && roomWs.readyState === WebSocket.OPEN) {
+            try {
+              roomWs.send(JSON.stringify({ type: "clock_check" }));
+            } catch (_) {}
+          } else {
+            fetch(resolveApiEndpoint("/api/state"), { headers: buildApiHeaders() })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((st) => {
+                if (st) applyIncomingRoomState(st);
+              })
+              .catch(() => {});
+          }
+        }
+      }
+    }, 100);
+  } else if (!shouldTick && clockTickerId) {
+    clearInterval(clockTickerId);
+    clockTickerId = null;
+  }
+}
+
+function renderClockDisplays() {
+  const clk = appState ? appState.clock : null;
+  const enabled = Boolean(clk && clk.enabled);
+
+  const openTimeBtn = document.getElementById("openTimeControlBtn");
+  const hdrTimeLbl = document.getElementById("headerTimeLabel");
+  if (openTimeBtn) {
+    const showHeaderClock = isLocalHuman1v1() || isFriendMode();
+    openTimeBtn.style.display = showHeaderClock ? "inline-flex" : "none";
+    if (hdrTimeLbl) {
+      hdrTimeLbl.textContent = enabled ? clk.label : "Timed Mode";
+    }
+  }
+
+  const p1Badge = document.getElementById("p1ClockBadge");
+  const p2Badge = document.getElementById("p2ClockBadge");
+  const strip = document.getElementById("stageClockStrip");
+  const stageP1 = document.getElementById("stageP1Clock");
+  const stageP2 = document.getElementById("stageP2Clock");
+  const stageP1Name = document.getElementById("stageP1ClockName");
+  const stageP2Name = document.getElementById("stageP2ClockName");
+  const stageMode = document.getElementById("stageClockModeLabel");
+  const stageHint = document.getElementById("stageClockHint");
+
+  if (!enabled) {
+    if (p1Badge) p1Badge.style.display = "none";
+    if (p2Badge) p2Badge.style.display = "none";
+    if (strip) strip.style.display = "none";
+    return;
+  }
+
+  const names = getPlayerDisplayNames();
+  const rem0 = getLiveClockRemainingMs(0);
+  const rem1 = getLiveClockRemainingMs(1);
+  const fmt0 = formatClockMs(rem0);
+  const fmt1 = formatClockMs(rem1);
+
+  const applyClockClasses = (el, pl, rem) => {
+    if (!el) return;
+    el.classList.remove("clock-active-p1", "clock-active-p2", "clock-low", "clock-flagged");
+    if (clk.flagged_player === pl || (appState.done && appState.termination_reason === "timeout" && rem <= 0)) {
+      el.classList.add("clock-flagged");
+    } else if (clk.running && clk.active_player === pl) {
+      el.classList.add(pl === 0 ? "clock-active-p1" : "clock-active-p2");
+      if (rem < 20_000) el.classList.add("clock-low");
+    }
+  };
+
+  if (p1Badge) {
+    p1Badge.style.display = "inline-block";
+    p1Badge.textContent = fmt0;
+    applyClockClasses(p1Badge, 0, rem0);
+  }
+  if (p2Badge) {
+    p2Badge.style.display = "inline-block";
+    p2Badge.textContent = fmt1;
+    applyClockClasses(p2Badge, 1, rem1);
+  }
+
+  if (strip) {
+    strip.style.display = "flex";
+    if (stageP1Name) stageP1Name.textContent = names[0];
+    if (stageP2Name) stageP2Name.textContent = names[1];
+    if (stageP1) {
+      stageP1.textContent = fmt0;
+      applyClockClasses(stageP1, 0, rem0);
+    }
+    if (stageP2) {
+      stageP2.textContent = fmt1;
+      applyClockClasses(stageP2, 1, rem1);
+    }
+    if (stageMode) stageMode.textContent = clk.label;
+    if (stageHint) {
+      if (appState.done && appState.termination_reason === "timeout") {
+        stageHint.textContent = "Flagged (Timeout)";
+      } else if (appState.done) {
+        stageHint.textContent = "Final Clock";
+      } else if (clk.waiting_for_opponent) {
+        stageHint.textContent = "Waiting for opponent";
+      } else if (clk.waiting_for_first_move) {
+        stageHint.textContent = "Starts after Move 1";
+      } else if (clk.running && clk.active_player !== null) {
+        stageHint.textContent = `${names[clk.active_player]} running`;
+      } else {
+        stageHint.textContent = "Paused";
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 1v1 Time Control Setup Modal
+// ---------------------------------------------------------------------------
+function updateCustomTimePreview() {
+  const minEl = document.getElementById("customMinutesInput");
+  const secEl = document.getElementById("customSecondsInput");
+  const incEl = document.getElementById("customIncrementInput");
+  const prevEl = document.getElementById("customTimePreview");
+  const errEl = document.getElementById("customTimeError");
+  const confirmBtn = document.getElementById("confirmTimeControlBtn");
+  if (!minEl || !secEl || !incEl) return null;
+
+  const mins = parseInt(minEl.value, 10);
+  const secs = parseInt(secEl.value, 10);
+  const inc = parseInt(incEl.value, 10);
+
+  let errorMsg = "";
+  const safeM = Number.isFinite(mins) ? mins : 0;
+  const safeS = Number.isFinite(secs) ? secs : 0;
+  const safeI = Number.isFinite(inc) ? inc : 0;
+  const totalSec = safeM * 60 + safeS;
+
+  if (safeM < 0 || safeM > 180 || safeS < 0 || safeS > 59 || safeI < 0 || safeI > 120) {
+    errorMsg = "Use 0–180 min, 0–59 sec, and 0–120s increment.";
+  } else if (totalSec < 10) {
+    errorMsg = "Total initial time must be at least 10 seconds.";
+  }
+
+  if (prevEl) {
+    const dispM = Math.floor(Math.max(0, totalSec) / 60);
+    const dispS = Math.max(0, totalSec) % 60;
+    const baseStr = dispS === 0 ? `${dispM}` : `${dispM}:${String(dispS).padStart(2, "0")}`;
+    prevEl.textContent = `Custom ${baseStr}+${Math.max(0, safeI)}`;
+  }
+
+  if (selectedTimePresetId === "custom") {
+    if (errEl) {
+      errEl.textContent = errorMsg;
+      errEl.style.display = errorMsg ? "block" : "none";
+    }
+    if (confirmBtn) confirmBtn.disabled = Boolean(errorMsg);
+  } else {
+    if (errEl) errEl.style.display = "none";
+    if (confirmBtn) confirmBtn.disabled = false;
+  }
+
+  if (errorMsg) return null;
+  return {
+    preset_id: "custom",
+    enabled: true,
+    initial_ms: totalSec * 1000,
+    increment_ms: safeI * 1000,
+  };
+}
+
+function selectTimePreset(presetId) {
+  selectedTimePresetId = presetId || "unlimited";
+  document.querySelectorAll("#timePresetGrid .time-preset-btn").forEach((btn) => {
+    btn.classList.toggle("selected", btn.getAttribute("data-tc-preset") === selectedTimePresetId);
+  });
+  const customPanel = document.getElementById("customTimePanel");
+  if (customPanel) {
+    customPanel.style.display = selectedTimePresetId === "custom" ? "flex" : "none";
+  }
+  updateCustomTimePreview();
+}
+
+function getSelectedTimeControlPayload() {
+  if (selectedTimePresetId === "custom") {
+    return updateCustomTimePreview();
+  }
+  return { preset_id: selectedTimePresetId };
+}
+
+function openTimeControlModal(mode = "create_friend") {
+  timeControlModalMode = mode;
+  const modal = document.getElementById("timeControlModal");
+  if (!modal) return;
+
+  const titleEl = document.getElementById("timeControlModalTitle");
+  const extrasEl = document.getElementById("friendCreateExtras");
+  const terrainSel = document.getElementById("friendTerrainSelect");
+  const nameInp = document.getElementById("friendPlayerNameInput");
+  const noteEl = document.getElementById("timeControlNote");
+  const confirmBtn = document.getElementById("confirmTimeControlBtn");
+
+  if (mode === "create_friend") {
+    if (titleEl) titleEl.textContent = "1v1 Friend Match Setup";
+    if (extrasEl) extrasEl.style.display = "grid";
+    if (terrainSel && document.getElementById("terrainSelect")) {
+      terrainSel.value = document.getElementById("terrainSelect").value;
+    }
+    if (nameInp) {
+      const savedName = safeStorageGet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_player_name");
+      nameInp.value = savedName || "Player 1";
+    }
+    if (confirmBtn) confirmBtn.textContent = "Create 1v1 Room & Copy Link";
+    if (noteEl) noteEl.textContent = "Clocks start after Move 1 once both players have joined.";
+    const lastPreset = safeStorageGet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_last_tc_preset");
+    selectTimePreset(lastPreset || "blitz_5_0");
+  } else {
+    if (titleEl) titleEl.textContent = "Match Time Control";
+    if (extrasEl) extrasEl.style.display = "none";
+    const activeClk = appState && appState.clock ? appState.clock : null;
+    if (activeClk && activeClk.preset_id === "custom") {
+      const totalSec = Math.max(10, Math.round((activeClk.initial_ms || 300000) / 1000));
+      const incSec = Math.max(0, Math.round((activeClk.increment_ms || 0) / 1000));
+      const minEl = document.getElementById("customMinutesInput");
+      const secEl = document.getElementById("customSecondsInput");
+      const incEl = document.getElementById("customIncrementInput");
+      if (minEl) minEl.value = String(Math.floor(totalSec / 60));
+      if (secEl) secEl.value = String(totalSec % 60);
+      if (incEl) incEl.value = String(incSec);
+      selectTimePreset("custom");
+    } else {
+      selectTimePreset((activeClk && activeClk.preset_id) || "unlimited");
+    }
+    const willRestart = Boolean(appState && (appState.ply_count > 0 || appState.done));
+    if (confirmBtn) confirmBtn.textContent = willRestart ? "Apply & Start Fresh Match" : "Apply Time Control";
+    if (noteEl) {
+      noteEl.textContent = willRestart
+        ? "Applying a new time control mid-game or after game end starts a fresh match."
+        : "Time control updates immediately before Move 1.";
+    }
+  }
+
+  modal.classList.add("open");
+}
+
+function closeTimeControlModal() {
+  const modal = document.getElementById("timeControlModal");
+  if (modal) modal.classList.remove("open");
+}
+
+async function confirmTimeControlModal() {
+  const tcPayload = getSelectedTimeControlPayload();
+  if (!tcPayload) return;
+
+  safeStorageSet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_last_tc_preset", selectedTimePresetId);
+
+  if (timeControlModalMode === "create_friend") {
+    closeTimeControlModal();
+    toggleAutoPlay(false);
+    reviewHighlightBestMove = null;
+    resetGameReviewState();
+    closeGameOverModal();
+    setBusy(true);
+    try {
+      const lStore = typeof localStorage !== "undefined" ? localStorage : null;
+      const sStore = typeof sessionStorage !== "undefined" ? sessionStorage : null;
+      const nameInp = document.getElementById("friendPlayerNameInput");
+      const terrainSel = document.getElementById("friendTerrainSelect");
+      const chosenName = (nameInp ? nameInp.value.trim() : "") || "Player 1";
+      const chosenTerrain = terrainSel ? terrainSel.value : "random";
+      safeStorageSet(lStore, "traversal_player_name", chosenName);
+      if (document.getElementById("terrainSelect")) {
+        document.getElementById("terrainSelect").value = chosenTerrain;
+      }
+
+      const created = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "friend",
+          terrain_mode: chosenTerrain,
+          player_name: chosenName,
+          time_control: tcPayload,
+        }),
+      });
+      if (!created.ok) throw new Error("Failed to create 1v1 room");
+      const data = await created.json();
+      activeRoomId = data.room_id;
+      roomClientToken = data.client_token;
+      const tokKey = `traversal_room_tok_${activeRoomId}`;
+      safeStorageSet(sStore, tokKey, roomClientToken);
+      safeStorageSet(lStore, tokKey, roomClientToken);
+      updateRoomUrlParam(activeRoomId);
+      analyticsData = null;
+      setAnalyticsMode(false);
+      lastObservedPly = data.state ? data.state.ply_count : 0;
+      applyIncomingRoomState(data.state);
+      connectRoomWebSocket();
+      setViewpoint(0, true);
+      await copyFriendInviteLink();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy(false);
+      renderAll();
+    }
+    return;
+  }
+
+  closeTimeControlModal();
+  toggleAutoPlay(false);
+  reviewHighlightBestMove = null;
+  resetGameReviewState();
+  closeGameOverModal();
+  setBusy(true);
+  try {
+    const restart = Boolean(appState && (appState.ply_count > 0 || appState.done));
+    const nextState = await apiPost("/api/time_control", {
+      time_control: tcPayload,
+      restart,
+    });
+    lastObservedPly = nextState.ply_count;
+    applyIncomingRoomState(nextState);
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    setBusy(false);
+    renderAll();
+  }
+}
+
+function initTimeControlModal() {
+  const modal = document.getElementById("timeControlModal");
+  const closeBtn = document.getElementById("closeTimeControlModalBtn");
+  const cancelBtn = document.getElementById("cancelTimeControlBtn");
+  const confirmBtn = document.getElementById("confirmTimeControlBtn");
+
+  if (closeBtn) closeBtn.addEventListener("click", closeTimeControlModal);
+  if (cancelBtn) cancelBtn.addEventListener("click", closeTimeControlModal);
+  if (confirmBtn) confirmBtn.addEventListener("click", confirmTimeControlModal);
+  if (modal) {
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeTimeControlModal();
+    });
+  }
+
+  document.querySelectorAll("#timePresetGrid .time-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectTimePreset(btn.getAttribute("data-tc-preset") || "unlimited");
+    });
+  });
+
+  ["customMinutesInput", "customSecondsInput", "customIncrementInput"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("input", updateCustomTimePreview);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// End-of-Game Winner Modal
+// ---------------------------------------------------------------------------
+function maybeTriggerGameOverModal() {
+  if (!appState || !appState.done) return;
+  if (appState.simulation_mode && appState.simulation_mode.active) return;
+  const mid = appState.match_id || `ply_${appState.max_cursor}`;
+  if (mid === lastShownGameOverMatchId) return;
+  lastShownGameOverMatchId = mid;
+  if (gameOverModalTimer) clearTimeout(gameOverModalTimer);
+  gameOverModalTimer = setTimeout(() => {
+    gameOverModalTimer = null;
+    if (appState && (appState.match_done || appState.done)) {
+      openGameOverModal();
+    }
+  }, 320);
+}
+
+function openGameOverModal() {
+  if (!appState) return;
+  renderGameOverModal();
+  const modal = document.getElementById("gameOverModal");
+  if (modal) modal.classList.add("open");
+}
+
+function closeGameOverModal() {
+  const modal = document.getElementById("gameOverModal");
+  if (modal) modal.classList.remove("open");
+}
+
+function renderGameOverModal() {
+  if (!appState) return;
+  const names = getPlayerDisplayNames();
+  const winner = appState.winner;
+  const accent = document.getElementById("gameOverAccentBar");
+  const icon = document.getElementById("gameOverIcon");
+  const title = document.getElementById("gameOverTitle");
+  const sub = document.getElementById("gameOverSubtitle");
+  const reasonEl = document.getElementById("gameOverReason");
+
+  const reasonMap = {
+    sentinel_instant_win: "by Sentinel Instant Victory",
+    two_piece_finish: "by Two-Piece Finish Score Comparison",
+    elimination: "by Opponent Elimination",
+    no_legal_moves: "by No Legal Moves Remaining",
+    ply_limit: "by 200-Ply Limit Tiebreaker",
+    threefold_repetition: "by Threefold Repetition",
+    timeout: "on Time (Flagged)",
+  };
+  if (reasonEl) {
+    reasonEl.textContent = reasonMap[appState.termination_reason] || appState.termination_reason || "";
+  }
+
+  if (accent) {
+    accent.classList.remove("winner-p1", "winner-p2", "winner-draw");
+    if (winner === 0) accent.classList.add("winner-p1");
+    else if (winner === 1) accent.classList.add("winner-p2");
+    else accent.classList.add("winner-draw");
+  }
+
+  if (icon) {
+    if (winner === 0) {
+      icon.textContent = "P1";
+      icon.style.color = "var(--p1-color)";
+      icon.style.borderColor = "var(--p1-color)";
+    } else if (winner === 1) {
+      icon.textContent = "P2";
+      icon.style.color = "var(--p2-color)";
+      icon.style.borderColor = "var(--p2-color)";
+    } else {
+      icon.textContent = "=";
+      icon.style.color = "var(--accent-gold)";
+      icon.style.borderColor = "var(--accent-gold)";
+    }
+  }
+
+  if (title) {
+    if (winner === 0) title.textContent = `${names[0]} Wins`;
+    else if (winner === 1) title.textContent = `${names[1]} Wins`;
+    else title.textContent = "Draw Game";
+  }
+
+  if (sub) {
+    if (isFriendMode() && appState.room && (appState.room.seat === 0 || appState.room.seat === 1)) {
+      sub.style.display = "inline-block";
+      if (winner === appState.room.seat) {
+        sub.textContent = "Victory — You Won!";
+        sub.style.color = "var(--accent-green)";
+        sub.style.borderColor = "var(--accent-green-border, var(--accent-green))";
+      } else if (winner === 0 || winner === 1) {
+        sub.textContent = "Defeat — Better luck next match";
+        sub.style.color = "var(--danger)";
+        sub.style.borderColor = "var(--danger-border, var(--danger))";
+      } else {
+        sub.textContent = "Match Drawn";
+        sub.style.color = "var(--accent-gold)";
+        sub.style.borderColor = "var(--accent-gold-border, var(--accent-gold))";
+      }
+    } else {
+      sub.style.display = "none";
+    }
+  }
+
+  const countFin = (pl) => (appState.pieces && appState.pieces[pl] ? appState.pieces[pl].filter((p) => p.status === 2).length : 0);
+  const clk = appState.clock;
+  const clkSuffix = (pl) => (clk && clk.enabled ? ` · ${formatClockMs(getLiveClockRemainingMs(pl))}` : "");
+
+  const p1Box = document.querySelector(".gameover-player-box.p1");
+  const p2Box = document.querySelector(".gameover-player-box.p2");
+  if (p1Box) p1Box.classList.toggle("is-winner", winner === 0);
+  if (p2Box) p2Box.classList.toggle("is-winner", winner === 1);
+
+  const p1Name = document.getElementById("gameOverP1Name");
+  const p2Name = document.getElementById("gameOverP2Name");
+  const p1Score = document.getElementById("gameOverP1Score");
+  const p2Score = document.getElementById("gameOverP2Score");
+  const p1Meta = document.getElementById("gameOverP1Meta");
+  const p2Meta = document.getElementById("gameOverP2Meta");
+
+  if (p1Name) p1Name.textContent = names[0];
+  if (p2Name) p2Name.textContent = names[1];
+  if (p1Score) p1Score.textContent = `${appState.scores[0]} pts`;
+  if (p2Score) p2Score.textContent = `${appState.scores[1]} pts`;
+  if (p1Meta) p1Meta.textContent = `${countFin(0)} finished${clkSuffix(0)}`;
+  if (p2Meta) p2Meta.textContent = `${countFin(1)} finished${clkSuffix(1)}`;
+
+  const metaStrip = document.getElementById("gameOverMatchMeta");
+  if (metaStrip) {
+    const tcTxt = clk && clk.enabled ? ` · ${clk.label}` : "";
+    metaStrip.textContent = `${appState.max_cursor} plies · Terrain: ${appState.terrain_mode}${tcTxt}`;
+  }
+
+  const eloRow = document.getElementById("gameOverEloRow");
+  if (eloRow) {
+    if (appState.elo && appState.elo.last_update) {
+      const up = appState.elo.last_update;
+      const d1 = up.p1_delta >= 0 ? `+${up.p1_delta.toFixed(1)}` : up.p1_delta.toFixed(1);
+      const d2 = up.p2_delta >= 0 ? `+${up.p2_delta.toFixed(1)}` : up.p2_delta.toFixed(1);
+      eloRow.innerHTML = `<strong>Elo:</strong> ${escapeHtml(up.p1_name)} (${d1}) vs ${escapeHtml(up.p2_name)} (${d2})`;
+      eloRow.style.display = "block";
+    } else {
+      eloRow.style.display = "none";
+    }
+  }
+
+  const isSpec = isFriendMode() && appState.room && appState.room.seat !== 0 && appState.room.seat !== 1;
+  const rematchBtn = document.getElementById("gameOverRematchBtn");
+  const swapBtn = document.getElementById("gameOverSwapBtn");
+  const reviewBtn = document.getElementById("gameOverReviewBtn");
+  if (rematchBtn) rematchBtn.style.display = isSpec ? "none" : "inline-flex";
+  if (swapBtn) swapBtn.style.display = isSpec ? "none" : "inline-flex";
+  if (reviewBtn) reviewBtn.disabled = appState.max_cursor < 1 || gameReviewLoading;
+}
+
+function initGameOverModal() {
+  const modal = document.getElementById("gameOverModal");
+  const closeBtn = document.getElementById("closeGameOverModalBtn");
+  const dismissBtn = document.getElementById("gameOverDismissBtn");
+  const openBtn = document.getElementById("openGameOverBtn");
+  const reviewBtn = document.getElementById("gameOverReviewBtn");
+  const rematchBtn = document.getElementById("gameOverRematchBtn");
+  const swapBtn = document.getElementById("gameOverSwapBtn");
+
+  if (closeBtn) closeBtn.addEventListener("click", closeGameOverModal);
+  if (dismissBtn) dismissBtn.addEventListener("click", closeGameOverModal);
+  if (openBtn) openBtn.addEventListener("click", openGameOverModal);
+  if (modal) {
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeGameOverModal();
+    });
+  }
+  if (reviewBtn) {
+    reviewBtn.addEventListener("click", () => {
+      closeGameOverModal();
+      runGameReview();
+    });
+  }
+  if (rematchBtn) {
+    rematchBtn.addEventListener("click", () => {
+      closeGameOverModal();
+      const newBtn = document.getElementById("newGameBtn");
+      if (newBtn) newBtn.click();
+    });
+  }
+  if (swapBtn) {
+    swapBtn.addEventListener("click", () => {
+      closeGameOverModal();
+      if (isFriendMode()) {
+        const fSwap = document.getElementById("friendSwapSeatsBtn");
+        if (fSwap) fSwap.click();
+      } else {
+        const sSwap = document.getElementById("swapSidesBtn");
+        if (sSwap) sSwap.click();
+      }
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Chess.com-Style Full-Game Review & Winning Curve
+// ---------------------------------------------------------------------------
+function resetGameReviewState() {
+  gameReviewData = null;
+  gameReviewMatchId = null;
+  winCurveHoverPly = null;
+  reviewHighlightBestMove = null;
+  const card = document.getElementById("gameReviewCard");
+  if (card) card.style.display = "none";
+}
+
+function ensureRightSidebarVisible() {
+  if (isMobileDrawerViewport()) {
+    const right = document.getElementById("rightSidebar");
+    if (right && !right.classList.contains("drawer-open")) {
+      toggleMobileDrawer("right");
+    }
+  } else if (panelLayout.rightCollapsed) {
+    panelLayout.rightCollapsed = false;
+    savePanelLayout();
+    applyDesktopPanelLayout();
+  }
+  const card = document.getElementById("gameReviewCard");
+  if (card && card.classList.contains("card-collapsed")) {
+    card.classList.remove("card-collapsed");
+    const btn = card.querySelector("[data-collapse-card='gameReviewCard']");
+    if (btn) btn.setAttribute("aria-expanded", "true");
+  }
+}
+
+async function runGameReview() {
+  if (!appState || isBusy || gameReviewLoading || appState.max_cursor < 1) return;
+  const matchDone = Boolean(appState.match_done || appState.done);
+  if (isFriendMode() && !matchDone) {
+    alert("Game Review unlocks once the 1v1 match ends.");
+    return;
+  }
+
+  ensureRightSidebarVisible();
+  const card = document.getElementById("gameReviewCard");
+  const loadBox = document.getElementById("reviewLoadingBox");
+  const contentBox = document.getElementById("reviewContentBox");
+  if (card) card.style.display = "flex";
+  if (loadBox) loadBox.style.display = "flex";
+  if (contentBox) contentBox.style.display = "none";
+
+  gameReviewLoading = true;
+  setBusy(true);
+  try {
+    const review = await apiPost("/api/game_review", {});
+    gameReviewData = review;
+    gameReviewMatchId = review.match_id || (appState ? appState.match_id : null);
+
+    // Refresh current state so per-ply MCTS analysis cached during review populates the table immediately
+    const refreshed = await fetch(resolveApiEndpoint("/api/state"), { headers: buildApiHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (refreshed) appState = refreshed;
+  } catch (err) {
+    alert("Game Review failed: " + err.message);
+    if (!gameReviewData && card) card.style.display = "none";
+  } finally {
+    gameReviewLoading = false;
+    setBusy(false);
+    renderAll();
+  }
+}
+
+async function jumpToPlyFromReview(targetPly) {
+  if (!appState || isBusy || isScrubbing) return;
+  const clamped = Math.max(0, Math.min(appState.max_cursor, Math.round(targetPly)));
+  if (clamped === appState.cursor) return;
+  toggleAutoPlay(false);
+  reviewHighlightBestMove = null;
+  isScrubbing = true;
+  try {
+    appState = await apiPost("/api/jump", { cursor: clamped });
+    autoSelectDefaultPiece();
+    renderAll();
+  } catch (err) {
+    console.error(err);
+  } finally {
+    isScrubbing = false;
+  }
+}
+
+function renderGameReviewPanel() {
+  const card = document.getElementById("gameReviewCard");
+  if (!card) return;
+  if (gameReviewLoading) {
+    card.style.display = "flex";
+    return;
+  }
+  if (!gameReviewData || !appState || (gameReviewMatchId && appState.match_id && gameReviewMatchId !== appState.match_id)) {
+    card.style.display = "none";
+    return;
+  }
+
+  card.style.display = "flex";
+  const loadBox = document.getElementById("reviewLoadingBox");
+  const contentBox = document.getElementById("reviewContentBox");
+  if (loadBox) loadBox.style.display = "none";
+  if (contentBox) contentBox.style.display = "block";
+
+  const badge = document.getElementById("reviewModelBadge");
+  if (badge) {
+    badge.textContent = `${gameReviewData.model_label} (${gameReviewData.simulations}s, ${Math.round(gameReviewData.elapsed_ms)}ms)`;
+  }
+
+  const names = getPlayerDisplayNames();
+  const p1NameEl = document.getElementById("reviewP1Name");
+  const p2NameEl = document.getElementById("reviewP2Name");
+  const p1AccEl = document.getElementById("reviewP1Acc");
+  const p2AccEl = document.getElementById("reviewP2Acc");
+  const p1Stats = gameReviewData.players && gameReviewData.players[0];
+  const p2Stats = gameReviewData.players && gameReviewData.players[1];
+
+  if (p1NameEl) p1NameEl.textContent = names[0];
+  if (p2NameEl) p2NameEl.textContent = names[1];
+  if (p1AccEl) p1AccEl.textContent = p1Stats && p1Stats.accuracy !== null ? `${p1Stats.accuracy.toFixed(1)}%` : "—";
+  if (p2AccEl) p2AccEl.textContent = p2Stats && p2Stats.accuracy !== null ? `${p2Stats.accuracy.toFixed(1)}%` : "—";
+
+  drawWinCurveCanvas();
+  renderReviewMoveCoach();
+  renderReviewBreakdown();
+}
+
+function drawWinCurveCanvas() {
+  const cv = document.getElementById("winCurveCanvas");
+  const wrap = document.getElementById("winCurveContainer");
+  if (!cv || !wrap || !gameReviewData || !Array.isArray(gameReviewData.curve)) return;
+
+  const rect = wrap.getBoundingClientRect();
+  const W = Math.max(120, Math.round(rect.width));
+  const H = Math.max(80, Math.round(rect.height));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+  }
+  const c2 = cv.getContext("2d");
+  if (!c2) return;
+  c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const curve = gameReviewData.curve;
+  const padL = 8;
+  const padR = 8;
+  const padT = 8;
+  const padB = 8;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const midY = padT + plotH * 0.5;
+  const maxPly = Math.max(1, curve.length - 1);
+
+  const xForPly = (ply) => padL + (ply / maxPly) * plotW;
+  const yForProb = (prob) => padT + (1.0 - clamp(prob, 0, 1)) * plotH;
+
+  c2.fillStyle = "#171715";
+  c2.fillRect(0, 0, W, H);
+
+  // Reference lines (25%, 50%, 75%)
+  c2.save();
+  c2.strokeStyle = "rgba(255, 255, 255, 0.08)";
+  c2.lineWidth = 1;
+  c2.setLineDash([3, 3]);
+  [0.25, 0.75].forEach((p) => {
+    const yy = yForProb(p);
+    c2.beginPath();
+    c2.moveTo(padL, yy);
+    c2.lineTo(W - padR, yy);
+    c2.stroke();
+  });
+  c2.strokeStyle = "rgba(255, 255, 255, 0.22)";
+  c2.setLineDash([]);
+  c2.beginPath();
+  c2.moveTo(padL, midY);
+  c2.lineTo(W - padR, midY);
+  c2.stroke();
+  c2.restore();
+
+  // Build curve points
+  const pts = curve.map((pt) => ({
+    x: xForPly(pt.ply),
+    y: yForProb(pt.p1_win_prob),
+    pt,
+  }));
+
+  if (pts.length > 0) {
+    // Clipped P1 (above 50%) area fill
+    c2.save();
+    c2.beginPath();
+    c2.rect(padL, padT, plotW, midY - padT);
+    c2.clip();
+    const gradP1 = c2.createLinearGradient(0, padT, 0, midY);
+    gradP1.addColorStop(0, "rgba(100, 161, 217, 0.50)");
+    gradP1.addColorStop(1, "rgba(100, 161, 217, 0.08)");
+    c2.fillStyle = gradP1;
+    c2.beginPath();
+    c2.moveTo(pts[0].x, midY);
+    pts.forEach((p) => c2.lineTo(p.x, p.y));
+    c2.lineTo(pts[pts.length - 1].x, midY);
+    c2.closePath();
+    c2.fill();
+    c2.restore();
+
+    // Clipped P2 (below 50%) area fill
+    c2.save();
+    c2.beginPath();
+    c2.rect(padL, midY, plotW, padT + plotH - midY);
+    c2.clip();
+    const gradP2 = c2.createLinearGradient(0, midY, 0, padT + plotH);
+    gradP2.addColorStop(0, "rgba(217, 115, 106, 0.08)");
+    gradP2.addColorStop(1, "rgba(217, 115, 106, 0.50)");
+    c2.fillStyle = gradP2;
+    c2.beginPath();
+    c2.moveTo(pts[0].x, midY);
+    pts.forEach((p) => c2.lineTo(p.x, p.y));
+    c2.lineTo(pts[pts.length - 1].x, midY);
+    c2.closePath();
+    c2.fill();
+    c2.restore();
+
+    // Main curve stroke
+    c2.save();
+    c2.strokeStyle = "#f0ede4";
+    c2.lineWidth = 2;
+    c2.lineJoin = "round";
+    c2.beginPath();
+    pts.forEach((p, idx) => {
+      if (idx === 0) c2.moveTo(p.x, p.y);
+      else c2.lineTo(p.x, p.y);
+    });
+    c2.stroke();
+    c2.restore();
+  }
+
+  // Highlight notable move classifications (great, inaccuracy, mistake, blunder)
+  pts.forEach(({ x, y, pt }) => {
+    if (!pt.classification) return;
+    if (["great", "inaccuracy", "mistake", "blunder"].includes(pt.classification)) {
+      const meta = REVIEW_CLASS_META[pt.classification];
+      c2.beginPath();
+      c2.arc(x, y, pt.classification === "blunder" ? 3.8 : 3.0, 0, Math.PI * 2);
+      c2.fillStyle = meta.color;
+      c2.fill();
+      c2.strokeStyle = "#131312";
+      c2.lineWidth = 1;
+      c2.stroke();
+    }
+  });
+
+  // Edge labels
+  c2.save();
+  c2.font = '600 9.5px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+  c2.fillStyle = "rgba(100, 161, 217, 0.85)";
+  c2.fillText("P1 100%", padL + 2, padT + 9);
+  c2.fillStyle = "rgba(217, 115, 106, 0.85)";
+  c2.fillText("P2 100%", padL + 2, H - padB - 2);
+  c2.restore();
+
+  // Hover indicator
+  if (winCurveHoverPly !== null && pts[winCurveHoverPly]) {
+    const hp = pts[winCurveHoverPly];
+    c2.save();
+    c2.strokeStyle = "rgba(240, 237, 228, 0.35)";
+    c2.lineWidth = 1;
+    c2.setLineDash([2, 2]);
+    c2.beginPath();
+    c2.moveTo(hp.x, padT);
+    c2.lineTo(hp.x, padT + plotH);
+    c2.stroke();
+    c2.restore();
+  }
+
+  // Current cursor playhead
+  const curPly = appState ? clamp(appState.cursor, 0, curve.length - 1) : 0;
+  if (pts[curPly]) {
+    const cp = pts[curPly];
+    c2.save();
+    c2.strokeStyle = "#d4a348";
+    c2.lineWidth = 1.5;
+    c2.beginPath();
+    c2.moveTo(cp.x, padT);
+    c2.lineTo(cp.x, padT + plotH);
+    c2.stroke();
+
+    c2.beginPath();
+    c2.arc(cp.x, cp.y, 4.5, 0, Math.PI * 2);
+    c2.fillStyle = "#d4a348";
+    c2.fill();
+    c2.strokeStyle = "#161614";
+    c2.lineWidth = 1.5;
+    c2.stroke();
+    c2.restore();
+  }
+}
+
+function renderReviewMoveCoach() {
+  const coach = document.getElementById("reviewMoveCoach");
+  const bestBtn = document.getElementById("reviewShowBestBtn");
+  if (!coach || !gameReviewData || !appState) return;
+  const pt = gameReviewData.curve[appState.cursor];
+  if (!pt) {
+    coach.innerHTML = `<span class="muted-hint">Click any point on the winning curve to inspect that move.</span>`;
+    if (bestBtn) bestBtn.style.display = "none";
+    return;
+  }
+
+  const p1Pct = (pt.p1_win_prob * 100).toFixed(1);
+  if (pt.ply === 0 || !pt.classification) {
+    const startBest = pt.best_move ? escapeHtml(pt.best_move.short_text || pt.best_move.text) : "—";
+    coach.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Initial Position</strong>
+        <span class="tabular muted-hint">P1: ${p1Pct}%</span>
+      </div>
+      <div class="muted-hint" style="margin-top:3px;">Best opening move: <strong style="color:var(--accent-green);">${startBest}</strong></div>
+    `;
+    if (bestBtn) bestBtn.style.display = "none";
+    return;
+  }
+
+  const clsMeta = REVIEW_CLASS_META[pt.classification] || REVIEW_CLASS_META.good;
+  const names = getPlayerDisplayNames();
+  const moverName = names[pt.mover] || `Player ${pt.mover + 1}`;
+  const lossPct = (pt.win_prob_loss * 100).toFixed(1);
+  const missedBadge = pt.is_missed_win
+    ? `<span class="review-cls-badge cls-blunder" style="margin-left:4px;">Missed Win</span>`
+    : "";
+
+  let bestLine = "";
+  const hasAltBest = !pt.is_best && pt.best_move_before;
+  if (hasAltBest) {
+    bestLine = `<div style="margin-top:3px;">Best was: <strong style="color:var(--accent-green);">${escapeHtml(pt.best_move_before.short_text || pt.best_move_before.text)}</strong> <span class="muted-hint">(−${lossPct}% win prob)</span></div>`;
+  } else {
+    bestLine = `<div class="muted-hint" style="margin-top:3px;">Accuracy: <strong style="color:var(--text-main);">${pt.move_accuracy !== null ? pt.move_accuracy.toFixed(1) + "%" : "—"}</strong> · P1 win: <strong>${p1Pct}%</strong></div>`;
+  }
+
+  coach.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+      <span><strong style="color:${pt.mover === 0 ? "var(--p1-color)" : "var(--p2-color)"};">#${pt.ply} ${escapeHtml(moverName)}</strong></span>
+      <span><span class="review-cls-badge ${clsMeta.css}">${escapeHtml(clsMeta.label)}</span>${missedBadge}</span>
+    </div>
+    <div style="margin-top:3px;">Played: <strong>${escapeHtml(pt.move_short || pt.move_text)}</strong> <span class="muted-hint tabular">(P1: ${p1Pct}%)</span></div>
+    ${bestLine}
+  `;
+
+  if (bestBtn) {
+    if (hasAltBest) {
+      bestBtn.style.display = "inline-flex";
+      bestBtn.onclick = async () => {
+        const targetBest = pt.best_move_before;
+        await jumpToPlyFromReview(Math.max(0, pt.ply - 1));
+        reviewHighlightBestMove = targetBest;
+        drawBoard();
+      };
+    } else {
+      bestBtn.style.display = "none";
+    }
+  }
+}
+
+function renderReviewBreakdown() {
+  const grid = document.getElementById("reviewBreakdownGrid");
+  if (!grid || !gameReviewData || !gameReviewData.players) return;
+  const p1c = gameReviewData.players[0].counts || {};
+  const p2c = gameReviewData.players[1].counts || {};
+  grid.innerHTML = "";
+
+  const jumpNextByClass = (player, cls) => {
+    const curve = gameReviewData.curve || [];
+    const cur = appState ? appState.cursor : 0;
+    const matches = curve.filter((pt) => pt.ply > 0 && pt.mover === player && pt.classification === cls);
+    if (!matches.length) return;
+    const nextMatch = matches.find((pt) => pt.ply > cur) || matches[0];
+    jumpToPlyFromReview(nextMatch.ply);
+  };
+
+  REVIEW_CLASS_ORDER.forEach((cls) => {
+    const meta = REVIEW_CLASS_META[cls];
+    const c1 = p1c[cls] || 0;
+    const c2 = p2c[cls] || 0;
+    const row = document.createElement("div");
+    row.className = "review-bd-row";
+
+    const cell1 = document.createElement("span");
+    cell1.className = "review-bd-cell" + (c1 > 0 ? " clickable" : "");
+    cell1.textContent = String(c1);
+    if (c1 > 0) {
+      cell1.title = `Jump to Player 1 ${meta.label}`;
+      cell1.addEventListener("click", () => jumpNextByClass(0, cls));
+    }
+
+    const lbl = document.createElement("span");
+    lbl.className = "review-bd-label";
+    lbl.style.color = meta.color;
+    lbl.textContent = meta.label;
+
+    const cell2 = document.createElement("span");
+    cell2.className = "review-bd-cell" + (c2 > 0 ? " clickable" : "");
+    cell2.textContent = String(c2);
+    if (c2 > 0) {
+      cell2.title = `Jump to Player 2 ${meta.label}`;
+      cell2.addEventListener("click", () => jumpNextByClass(1, cls));
+    }
+
+    row.appendChild(cell1);
+    row.appendChild(lbl);
+    row.appendChild(cell2);
+    grid.appendChild(row);
+  });
+}
+
+function initGameReviewUi() {
+  const revBtn = document.getElementById("gameReviewBtn");
+  const closeBtn = document.getElementById("closeGameReviewBtn");
+  if (revBtn) revBtn.addEventListener("click", runGameReview);
+  if (closeBtn) {
+    closeBtn.addEventListener("click", () => {
+      const card = document.getElementById("gameReviewCard");
+      if (card) card.style.display = "none";
+      reviewHighlightBestMove = null;
+      drawBoard();
+    });
+  }
+
+  const cv = document.getElementById("winCurveCanvas");
+  const wrap = document.getElementById("winCurveContainer");
+  const tip = document.getElementById("winCurveTooltip");
+  if (cv && wrap) {
+    const plyFromClientX = (clientX) => {
+      if (!gameReviewData || !gameReviewData.curve || gameReviewData.curve.length <= 1) return 0;
+      const rect = cv.getBoundingClientRect();
+      const padL = 8;
+      const padR = 8;
+      const plotW = Math.max(1, rect.width - padL - padR);
+      const frac = clamp((clientX - rect.left - padL) / plotW, 0, 1);
+      return Math.round(frac * (gameReviewData.curve.length - 1));
+    };
+
+    const showHover = (ply) => {
+      winCurveHoverPly = ply;
+      drawWinCurveCanvas();
+      if (!tip || !gameReviewData || !gameReviewData.curve[ply]) return;
+      const pt = gameReviewData.curve[ply];
+      const pct = (pt.p1_win_prob * 100).toFixed(1);
+      const clsTxt = pt.classification && REVIEW_CLASS_META[pt.classification]
+        ? ` · ${REVIEW_CLASS_META[pt.classification].short}`
+        : "";
+      tip.innerHTML = `<strong>#${pt.ply}</strong> ${escapeHtml(pt.move_short || "Start")} · P1 <strong>${pct}%</strong>${escapeHtml(clsTxt)}`;
+      tip.style.display = "block";
+    };
+
+    cv.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !gameReviewData) return;
+      winCurveDragging = true;
+      try {
+        cv.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      const ply = plyFromClientX(e.clientX);
+      showHover(ply);
+      jumpToPlyFromReview(ply);
+    });
+
+    cv.addEventListener("pointermove", (e) => {
+      if (!gameReviewData) return;
+      const ply = plyFromClientX(e.clientX);
+      showHover(ply);
+      if (winCurveDragging) {
+        jumpToPlyFromReview(ply);
+      }
+    });
+
+    const endHover = (e) => {
+      if (winCurveDragging) {
+        winCurveDragging = false;
+        try {
+          if (cv.hasPointerCapture(e.pointerId)) cv.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+      }
+    };
+    cv.addEventListener("pointerup", endHover);
+    cv.addEventListener("pointercancel", endHover);
+    cv.addEventListener("pointerleave", () => {
+      winCurveHoverPly = null;
+      if (tip) tip.style.display = "none";
+      drawWinCurveCanvas();
+    });
+
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => {
+        if (gameReviewData) drawWinCurveCanvas();
+      }).observe(wrap);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Initialization
 // ---------------------------------------------------------------------------
 setShortcutHintsVisible(showShortcutHints);
 renderShortcutsModalContent();
 initPanelLayoutControls();
+initTimeControlModal();
+initGameOverModal();
+initGameReviewUi();
 setInteractionMode("select");
 syncCameraUi();
 updateAutoOrbitButtonUi();

@@ -29,7 +29,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from elo_system import EloDatabase
 from online_bots import ONLINE_MAX_SIMS, get_curated_online_agents, get_default_online_bot_id, warmup_engine
 from traversal_env import TERRAIN_MODES
-from visualizer import VisualizerSession
+from visualizer import TIME_CONTROL_PRESETS_LIST, VisualizerSession
 
 logger = logging.getLogger("traversal.web")
 
@@ -211,6 +211,7 @@ class RoomManager:
         terrain_mode: str = "random",
         player_name: Optional[str] = None,
         client_token: Optional[str] = None,
+        time_control: Optional[Any] = None,
     ) -> Tuple[Room, str, Optional[int], str]:
         norm_mode = "friend" if str(mode).lower().strip() == "friend" else "solo"
         norm_terrain = terrain_mode if terrain_mode in TERRAIN_MODES else "random"
@@ -242,7 +243,10 @@ class RoomManager:
             p2_agent=p2_default,
             p1_sims=96,
             p2_sims=96,
+            time_control=time_control,
         )
+        if norm_mode == "friend":
+            session.set_clock_opponent_ready(False)
 
         with self.lock:
             self._evict_if_full_locked()
@@ -297,10 +301,14 @@ class RoomManager:
                 if room.seat_tokens[0] is None:
                     room.seat_tokens[0] = assigned_token
                     room.seat_names[0] = _clean_player_name(player_name, "Player 1")
+                    if room.seat_tokens[1] is not None:
+                        room.session.set_clock_opponent_ready(True)
                     return room, assigned_token, 0, "p1"
                 if room.seat_tokens[1] is None:
                     room.seat_tokens[1] = assigned_token
                     room.seat_names[1] = _clean_player_name(player_name, "Player 2")
+                    if room.seat_tokens[0] is not None:
+                        room.session.set_clock_opponent_ready(True)
                     return room, assigned_token, 1, "p2"
                 return room, assigned_token, None, "spectator"
 
@@ -325,7 +333,8 @@ class RoomManager:
         seat = room.seat_for_token(client_token)
         role = room.role_for_token(client_token)
         presence = room.presence_snapshot()
-        can_analyze = True if room.mode == "solo" else bool(state.get("done"))
+        match_done = bool(state.get("match_done") or state.get("done"))
+        can_analyze = True if room.mode == "solo" else match_done
         state["room"] = {
             "room_id": room.room_id,
             "mode": room.mode,
@@ -556,6 +565,7 @@ def create_app(
             "max_sims": manager.max_sims,
             "device": manager.device,
             "default_bot": get_default_online_bot_id(manager.checkpoint_dir),
+            "time_control_presets": TIME_CONTROL_PRESETS_LIST,
             "available_agents": get_curated_online_agents(
                 manager.checkpoint_dir,
                 include_human=True,
@@ -592,6 +602,7 @@ def create_app(
             terrain_mode=body.get("terrain_mode", "random"),
             player_name=body.get("player_name"),
             client_token=token_in,
+            time_control=body.get("time_control"),
         )
         state = await asyncio.to_thread(manager.serialize_for_client, room, token)
         return {
@@ -621,7 +632,10 @@ def create_app(
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-        await broadcast_room(manager, room, event_type="presence")
+        if seat in (0, 1):
+            await broadcast_room(manager, room, event_type="state")
+        else:
+            await broadcast_room(manager, room, event_type="presence")
         state = await asyncio.to_thread(manager.serialize_for_client, room, assigned_tok)
         return {
             "room_id": room.room_id,
@@ -708,14 +722,22 @@ def create_app(
         if room.mode == "friend":
             if seat not in (0, 1):
                 raise HTTPException(status_code=403, detail="Only seated players can start a rematch")
-            raw_state = await asyncio.to_thread(
-                room.session.new_game,
-                terrain_mode=body.get("terrain_mode", room.session.terrain_mode),
-                p1_agent="human",
-                p2_agent="human",
-                p1_sims=96,
-                p2_sims=96,
-            )
+            tc_arg = body.get("time_control")
+            def _new_friend_game() -> Dict[str, Any]:
+                st = room.session.new_game(
+                    terrain_mode=body.get("terrain_mode", room.session.terrain_mode),
+                    p1_agent="human",
+                    p2_agent="human",
+                    p1_sims=96,
+                    p2_sims=96,
+                    time_control=tc_arg,
+                )
+                room.session.set_clock_opponent_ready(
+                    bool(room.seat_tokens[0] and room.seat_tokens[1])
+                )
+                return room.session._serialize_current_state()
+
+            raw_state = await asyncio.to_thread(_new_friend_game)
         else:
             raw_state = await asyncio.to_thread(
                 room.session.new_game,
@@ -724,6 +746,7 @@ def create_app(
                 p2_agent=body.get("p2_agent"),
                 p1_sims=body.get("p1_sims"),
                 p2_sims=body.get("p2_sims"),
+                time_control=body.get("time_control"),
             )
 
         await broadcast_room(manager, room, event_type="state")
@@ -747,14 +770,21 @@ def create_app(
             room.seat_tokens[0], room.seat_tokens[1] = room.seat_tokens[1], room.seat_tokens[0]
             room.seat_names[0], room.seat_names[1] = room.seat_names[1], room.seat_names[0]
 
-        raw_state = await asyncio.to_thread(
-            room.session.new_game,
-            terrain_mode=body.get("terrain_mode", room.session.terrain_mode),
-            p1_agent="human",
-            p2_agent="human",
-            p1_sims=96,
-            p2_sims=96,
-        )
+        def _swap_friend_game() -> Dict[str, Any]:
+            room.session.new_game(
+                terrain_mode=body.get("terrain_mode", room.session.terrain_mode),
+                p1_agent="human",
+                p2_agent="human",
+                p1_sims=96,
+                p2_sims=96,
+                time_control=body.get("time_control"),
+            )
+            room.session.set_clock_opponent_ready(
+                bool(room.seat_tokens[0] and room.seat_tokens[1])
+            )
+            return room.session._serialize_current_state()
+
+        raw_state = await asyncio.to_thread(_swap_friend_game)
         await broadcast_room(manager, room, event_type="state")
         return manager.serialize_for_client(room, tok, precomputed_state=raw_state)
 
@@ -791,14 +821,11 @@ def create_app(
         body = await request.json() if (await request.body()) else {}
         tok = _extract_token(x_client_token, token, body)
 
-        if room.mode == "friend":
-            with room.session.lock:
-                game = room.session.history[room.session.cursor][0]
-                if not game.done:
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Analysis is locked until the 1v1 match ends",
-                    )
+        if room.mode == "friend" and not room.session.is_match_finished:
+            raise HTTPException(
+                status_code=403,
+                detail="Analysis is locked until the 1v1 match ends",
+            )
 
         await _wait_for_warmup()
         sem = manager.get_ai_semaphore()
@@ -813,6 +840,54 @@ def create_app(
             raw_state = await asyncio.to_thread(_run_ana)
 
         return manager.serialize_for_client(room, tok, precomputed_state=raw_state)
+
+    @app.post("/api/rooms/{room_id}/time_control")
+    async def api_room_time_control(
+        room_id: str,
+        request: Request,
+        x_client_token: Optional[str] = Header(default=None),
+        token: Optional[str] = Query(default=None),
+    ):
+        room = _require_room(room_id)
+        body = await request.json() if (await request.body()) else {}
+        tok = _extract_token(x_client_token, token, body)
+        seat = room.seat_for_token(tok)
+        if room.mode == "friend" and seat not in (0, 1):
+            raise HTTPException(status_code=403, detail="Only seated players can change time control")
+        raw_state = await asyncio.to_thread(
+            room.session.set_time_control,
+            body.get("time_control"),
+            restart=bool(body.get("restart", False)),
+        )
+        if room.mode == "friend":
+            room.session.set_clock_opponent_ready(bool(room.seat_tokens[0] and room.seat_tokens[1]))
+            raw_state = await asyncio.to_thread(room.session._serialize_current_state)
+        await broadcast_room(manager, room, event_type="state")
+        return manager.serialize_for_client(room, tok, precomputed_state=raw_state)
+
+    @app.post("/api/rooms/{room_id}/game_review")
+    async def api_room_game_review(
+        room_id: str,
+        request: Request,
+    ):
+        room = _require_room(room_id)
+        body = await request.json() if (await request.body()) else {}
+        if room.mode == "friend" and not room.session.is_match_finished:
+            raise HTTPException(
+                status_code=403,
+                detail="Game review is locked until the 1v1 match ends",
+            )
+        await _wait_for_warmup()
+        sem = manager.get_ai_semaphore()
+        async with sem:
+            def _run_review() -> Dict[str, Any]:
+                with room.ai_lock:
+                    return room.session.analyze_full_game(
+                        ckpt_name=body.get("checkpoint"),
+                        num_sims=body.get("num_sims"),
+                    )
+
+            return await asyncio.to_thread(_run_review)
 
     @app.post("/api/rooms/{room_id}/jump")
     async def api_room_jump(
@@ -836,14 +911,11 @@ def create_app(
     ):
         room = _require_room(room_id)
         tok = _extract_token(x_client_token, token)
-        if room.mode == "friend":
-            with room.session.lock:
-                game = room.session.history[room.session.cursor][0]
-                if not game.done:
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Simulation sandbox is locked until the 1v1 match ends",
-                    )
+        if room.mode == "friend" and not room.session.is_match_finished:
+            raise HTTPException(
+                status_code=403,
+                detail="Simulation sandbox is locked until the 1v1 match ends",
+            )
         raw_state = await asyncio.to_thread(room.session.start_simulation)
         return manager.serialize_for_client(room, tok, precomputed_state=raw_state)
 
@@ -879,14 +951,11 @@ def create_app(
         request: Request,
     ):
         room = _require_room(room_id)
-        if room.mode == "friend":
-            with room.session.lock:
-                game = room.session.history[room.session.cursor][0]
-                if not game.done:
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Spatial analytics are locked until the 1v1 match ends",
-                    )
+        if room.mode == "friend" and not room.session.is_match_finished:
+            raise HTTPException(
+                status_code=403,
+                detail="Spatial analytics are locked until the 1v1 match ends",
+            )
         await _wait_for_warmup()
         ckpt = None
         if request.method == "POST":
@@ -940,15 +1009,29 @@ def create_app(
             await websocket.send_json({"type": "state", "state": init_state})
             await broadcast_room(manager, room, event_type="presence")
 
+            last_ping = time.monotonic()
             while True:
+                rem_s = await asyncio.to_thread(room.session.get_clock_remaining_seconds_for_active)
+                wait_s = min(20.0, max(0.15, rem_s + 0.08)) if rem_s is not None else 20.0
                 try:
-                    msg = await asyncio.wait_for(websocket.receive_json(), timeout=20.0)
+                    msg = await asyncio.wait_for(websocket.receive_json(), timeout=wait_s)
                 except asyncio.TimeoutError:
-                    await websocket.send_json({"type": "ping"})
+                    flagged = await asyncio.to_thread(room.session.check_timeout)
+                    if flagged:
+                        await broadcast_room(manager, room, event_type="state")
+                    if time.monotonic() - last_ping >= 18.0:
+                        await websocket.send_json({"type": "ping"})
+                        last_ping = time.monotonic()
                     continue
                 room.touch()
-                if isinstance(msg, dict) and msg.get("type") == "ping":
-                    await websocket.send_json({"type": "pong"})
+                if isinstance(msg, dict):
+                    m_type = msg.get("type")
+                    if m_type == "ping":
+                        await websocket.send_json({"type": "pong"})
+                    elif m_type == "clock_check":
+                        flagged = await asyncio.to_thread(room.session.check_timeout)
+                        if flagged:
+                            await broadcast_room(manager, room, event_type="state")
         except WebSocketDisconnect:
             pass
         except Exception as exc:

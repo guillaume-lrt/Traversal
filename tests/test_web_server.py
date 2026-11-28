@@ -572,3 +572,130 @@ def test_hf_space_zerogpu_compatibility(tmp_path, live_web_server):
     )
     assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "zerogpu-gradio-ok" in proc.stdout
+
+
+def test_friend_1v1_timed_mode_timeout_and_game_review(live_web_server):
+    base_url, ws_base, manager, _ = live_web_server
+
+    # 1. Create a timed 1v1 friend room (custom 10s + 1s)
+    st, created = _http_req(
+        f"{base_url}/api/rooms",
+        method="POST",
+        payload={
+            "mode": "friend",
+            "terrain_mode": "flat",
+            "player_name": "Host",
+            "time_control": {"preset_id": "custom", "initial_ms": 10_000, "increment_ms": 1_000},
+        },
+    )
+    assert st == 200
+    room_id = created["room_id"]
+    p1_tok = created["client_token"]
+    assert created["state"]["clock"]["enabled"] is True
+    assert created["state"]["clock"]["waiting_for_opponent"] is True
+    assert created["state"]["clock"]["running"] is False
+
+    # 2. P1 plays Move 1 before P2 joins -> clock stays paused waiting for P2
+    p0_action = next(
+        m["action"]
+        for pc in created["state"]["inspector"]["players_pieces"][0]
+        for m in pc["legal_moves"]
+        if m["action"] is not None
+    )
+    st, moved1 = _http_req(
+        f"{base_url}/api/rooms/{room_id}/move",
+        method="POST",
+        payload={"action": p0_action},
+        headers={"X-Client-Token": p1_tok},
+    )
+    assert st == 200
+    assert moved1["clock"]["running"] is False
+
+    # 3. Friend joins as P2 -> clock starts for P2
+    st, joined = _http_req(
+        f"{base_url}/api/rooms/{room_id}/join",
+        method="POST",
+        payload={"player_name": "Friend"},
+    )
+    assert st == 200
+    p2_tok = joined["client_token"]
+    assert joined["state"]["clock"]["running"] is True
+    assert joined["state"]["clock"]["active_player"] == 1
+
+    # 4. Game review is locked while match is live
+    st, _ = _http_req(
+        f"{base_url}/api/rooms/{room_id}/game_review",
+        method="POST",
+        payload={"num_sims": 8},
+    )
+    assert st == 403
+
+    # 5. Simulate imminent timeout for P2 and verify WebSocket clock_check broadcasts timeout
+    room = manager.get_room(room_id)
+    assert room is not None
+    with room.session.lock:
+        room.session.clock_remaining_ms[1] = 20
+        room.session.clock_turn_started_mono = time.monotonic() - 0.1
+
+    async def _trigger_timeout_ws():
+        async with websockets.connect(f"{ws_base}/ws/{room_id}?token={p1_tok}") as ws1:
+            # Consume initial state
+            while True:
+                msg = json.loads(await asyncio.wait_for(ws1.recv(), timeout=5.0))
+                if msg.get("type") == "state":
+                    if msg["state"]["done"]:
+                        return msg["state"]
+                    break
+            await ws1.send(json.dumps({"type": "clock_check"}))
+            for _ in range(10):
+                msg = json.loads(await asyncio.wait_for(ws1.recv(), timeout=5.0))
+                if msg.get("type") == "state" and msg["state"]["done"]:
+                    return msg["state"]
+            raise AssertionError("Did not receive timeout state over WebSocket")
+
+    timeout_state = asyncio.run(_trigger_timeout_ws())
+    assert timeout_state["done"] is True
+    assert timeout_state["match_done"] is True
+    assert timeout_state["winner"] == 0
+    assert timeout_state["termination_reason"] == "timeout"
+
+    # 6. Scrubbing back to ply 0 still keeps Game Review & Analyze unlocked after game ends
+    st, jumped = _http_req(
+        f"{base_url}/api/rooms/{room_id}/jump",
+        method="POST",
+        payload={"cursor": 0},
+        headers={"X-Client-Token": p1_tok},
+    )
+    assert st == 200
+    assert jumped["match_done"] is True
+    assert jumped["room"]["can_analyze"] is True
+
+    st, rev = _http_req(
+        f"{base_url}/api/rooms/{room_id}/game_review",
+        method="POST",
+        payload={"num_sims": 8},
+    )
+    assert st == 200
+    assert rev["model_id"] == "train_v8/best.pt"
+    assert len(rev["curve"]) == 2
+
+    st, ana = _http_req(
+        f"{base_url}/api/rooms/{room_id}/analyze",
+        method="POST",
+        payload={"num_sims": 8},
+        headers={"X-Client-Token": p1_tok},
+    )
+    assert st == 200
+    assert ana["analysis"] is not None
+
+    # 7. Updating time control via /time_control works for seated players and rejects spectators
+    st, tc_updated = _http_req(
+        f"{base_url}/api/rooms/{room_id}/time_control",
+        method="POST",
+        payload={"time_control": {"preset_id": "blitz_3_2"}, "restart": True},
+        headers={"X-Client-Token": p1_tok},
+    )
+    assert st == 200
+    assert tc_updated["ply_count"] == 0
+    assert tc_updated["clock"]["preset_id"] == "blitz_3_2"
+    assert tc_updated["clock"]["initial_ms"] == 180_000

@@ -77,6 +77,11 @@ def test_obsidian_index_routes_serve_html(live_visualizer_server):
         assert 'id="friendRoomBanner"' in body
         assert 'id="copyInviteLinkBtn"' in body
         assert 'id="mobileDrawerBackdrop"' in body
+        assert 'id="timeControlModal"' in body
+        assert 'id="gameOverModal"' in body
+        assert 'id="gameReviewCard"' in body
+        assert 'id="winCurveCanvas"' in body
+        assert 'id="stageClockStrip"' in body
         assert "atelier.css" not in body
         assert "topograph.css" not in body
         assert "ui-switcher" not in body
