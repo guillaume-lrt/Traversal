@@ -399,7 +399,7 @@ def generate_terrain(
         raw = 1.2 * dist_c + rng.uniform(0.0, 2.0, size=(10, 10))
 
     elif mode == "highlands":
-        # Elevated undulating plateaus (heights mostly 3..7)
+        # Elevated undulating plateaus (anchored to 0 after normalization)
         base = rng.uniform(3.5, 5.5)
         raw = base + rng.normal(0.0, 1.5, size=(10, 10))
         # Add a gentle ridge
@@ -433,6 +433,10 @@ def generate_terrain(
 
     # Guarantee exact |h(r1, c1) - h(r2, c2)| <= 2 slope constraint everywhere
     heights = enforce_slope_constraint(heights)
+    # Anchor terrain elevation so the lowest square is always at height 0
+    min_h = int(heights.min())
+    if min_h > 0:
+        heights = heights - np.int32(min_h)
     return heights
 
 

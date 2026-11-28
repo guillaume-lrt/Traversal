@@ -10,7 +10,7 @@ Traversal is a two-player tactical race and capture game played on a procedurall
 
 - **Headless Game Engine (`traversal_env.py`):** Exact rules implementation accelerated with `numba` `@njit` kernels (Dijkstra movement costs, Explorer special movement, combat modifiers, finishing rules, and threefold repetition detection).
 - **AlphaZero Neural Network & Batched MCTS (`encoder.py`, `model.py`, `mcts.py`, `train.py`):** Dual-Stem ResNet separating static terrain features from dynamic board states, paired with lockstep GPU-batched MCTS, static-stem caching, subtree reuse, and dual curriculum annealing.
-- **Interactive Web Visualizer (`visualizer.py`, `static/index.html`):** Play as Human vs. AI, AI vs. AI, or inspect live MCTS policy/value overlays in both 3D Isometric and 2D Tactical views, plus a built-in Elo Leaderboard and match history.
+- **Interactive Web Visualizer (`visualizer.py`, `static/index.html`):** Play as Human vs. AI, AI vs. AI, or inspect live MCTS policy/value overlays in continuous 3D perspective (with slow anti-clockwise board orbit) and 2D Tactical views, plus a built-in Elo Leaderboard and match history.
 - **Elo Arena & Spatial Diagnostics (`elo_system.py`, `elo_arena.py`, `inspect_tiles.py`):** FIDE-style Elo rating system, round-robin/gauntlet tournaments, and neural network spatial activation probes.
 
 ---
@@ -116,6 +116,13 @@ Start the local web server (default `http://127.0.0.1:8000`) to play against che
 ```bash
 python visualizer.py --port 8000 --checkpoint-dir checkpoints
 ```
+
+#### 3D Board & Camera Controls
+
+- **Slow Anti-Clockwise Orbit:** Click the **`Orbit`** button in the bottom dock (or press `O`) to toggle slow continuous anti-clockwise rotation around the board. Any manual rotation, compass snap, flip, or camera reset automatically stops orbiting.
+- **Free 3D Camera:** Hold `Ctrl + Left-Drag` (or `Right-Drag` / `Rotate` mode `2`) to freely orbit and tilt (`18°`–`90°`), `Left-Drag` off pieces (or `Translate` mode `3`) to pan, and `Mouse Wheel` to zoom.
+- **Viewpoint & Relief:** Tap `Q` / `E` (or `[` / `]`) to step `±45°` (hold the dock buttons to spin), `F` to flip `180°`, `V` to toggle `3D` / `2D`, `R` (or double-click) to reset the camera, and use the `Tilt` / `Relief` sliders to adjust viewing angle and terrain exaggeration.
+- **Full-Window Video Recording & Live FPS Monitor:** Click **`Record`** in the bottom dock (or press `C`) to capture smooth 30fps `.mp4`/`.webm` video of the full game window (board, settings, rosters, MCTS evaluation, and move log), falling back to board-canvas capture when screen/tab capture is unavailable. Toggle **`FPS`** in the top header (or press `I`) to monitor live render framerate and frame time; the on-screen FPS badge is automatically hidden from recordings.
 
 ### 3. Train AlphaZero
 

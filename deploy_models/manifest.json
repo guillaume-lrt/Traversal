@@ -1,0 +1,125 @@
+{
+  "dtype": "fp16",
+  "models": [
+    {
+      "relpath": "train_v8/best.pt",
+      "bytes": 5710521,
+      "mb": 5.71,
+      "sha256": "d4b17111166585823e9351de8b62a3d3278c2e20e6abe13f66c4d6101d44f518",
+      "iteration": 555,
+      "model_config": {
+        "value_head_type": "gap",
+        "encoder_version": "v2",
+        "dynamic_channels": 35
+      },
+      "max_logit_diff": 0.010924,
+      "max_value_diff": 0.000192
+    },
+    {
+      "relpath": "train_v6/best.pt",
+      "bytes": 5710521,
+      "mb": 5.71,
+      "sha256": "dce1c107c5806a0260edd2c4d1a8f4afda0209441e03ee6a52801ee582f37974",
+      "iteration": 1045,
+      "model_config": {
+        "value_head_type": "gap",
+        "encoder_version": "v2",
+        "dynamic_channels": 35
+      },
+      "max_logit_diff": 0.009932,
+      "max_value_diff": 7.8e-05
+    }
+  ],
+  "total_bytes": 11421042,
+  "total_mb": 11.42,
+  "bot_tiers": [
+    {
+      "id": "heuristic:blitz",
+      "tier": "Novice",
+      "label": "Novice \u00b7 Heuristic Blitz (2-ply) [~1241 Elo]",
+      "kind": "heuristic",
+      "base_id": "heuristic",
+      "variant": "blitz",
+      "default_sims": 32,
+      "elo_rating": 1241,
+      "description": "Fast 2-ply alpha-beta heuristic search (~1 ms/move)."
+    },
+    {
+      "id": "heuristic:standard",
+      "tier": "Club",
+      "label": "Club \u00b7 Heuristic Standard (4-ply) [~1319 Elo]",
+      "kind": "heuristic",
+      "base_id": "heuristic",
+      "variant": "standard",
+      "default_sims": 96,
+      "elo_rating": 1319,
+      "description": "Balanced 4-ply alpha-beta heuristic search (~15 ms/move)."
+    },
+    {
+      "id": "train_v6/best.pt:blitz",
+      "tier": "Intermediate",
+      "label": "Intermediate \u00b7 AlphaZero v6 Blitz (32 sims) [~1487 Elo]",
+      "kind": "alphazero",
+      "base_id": "train_v6/best.pt",
+      "variant": "blitz",
+      "default_sims": 32,
+      "elo_rating": 1487,
+      "description": "Pure self-play AlphaZero v6 at 32 MCTS simulations."
+    },
+    {
+      "id": "heuristic:master",
+      "tier": "Strong",
+      "label": "Strong \u00b7 Heuristic Master (6-ply) [~1536 Elo]",
+      "kind": "heuristic",
+      "base_id": "heuristic",
+      "variant": "master",
+      "default_sims": 256,
+      "elo_rating": 1536,
+      "description": "Deep 6-ply alpha-beta heuristic search (~190 ms/move)."
+    },
+    {
+      "id": "train_v8/best.pt:blitz",
+      "tier": "Advanced",
+      "label": "Advanced \u00b7 AlphaZero v8 Blitz (32 sims) [~1600 Elo]",
+      "kind": "alphazero",
+      "base_id": "train_v8/best.pt",
+      "variant": "blitz",
+      "default_sims": 32,
+      "elo_rating": 1600,
+      "description": "Peak AlphaZero v8 at fast 32 MCTS simulations."
+    },
+    {
+      "id": "train_v6/best.pt:master",
+      "tier": "Expert",
+      "label": "Expert \u00b7 AlphaZero v6 Master (256 sims) [~1727 Elo]",
+      "kind": "alphazero",
+      "base_id": "train_v6/best.pt",
+      "variant": "master",
+      "default_sims": 256,
+      "elo_rating": 1727,
+      "description": "Pure self-play AlphaZero v6 at deep 256 MCTS simulations."
+    },
+    {
+      "id": "train_v8/best.pt:standard",
+      "tier": "Master",
+      "label": "Master \u00b7 AlphaZero v8 Standard (96 sims) [~1838 Elo]",
+      "kind": "alphazero",
+      "base_id": "train_v8/best.pt",
+      "variant": "standard",
+      "default_sims": 96,
+      "elo_rating": 1838,
+      "description": "Recommended balanced AlphaZero v8 opponent (96 MCTS sims)."
+    },
+    {
+      "id": "train_v8/best.pt:master",
+      "tier": "Grandmaster",
+      "label": "Grandmaster \u00b7 AlphaZero v8 Master (256 sims) [~1903 Elo]",
+      "kind": "alphazero",
+      "base_id": "train_v8/best.pt",
+      "variant": "master",
+      "default_sims": 256,
+      "elo_rating": 1903,
+      "description": "Full-strength AlphaZero v8 at 256 MCTS simulations."
+    }
+  ]
+}

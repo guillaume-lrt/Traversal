@@ -20,9 +20,15 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from numba import njit
-import psutil
+try:
+    import psutil
+except ImportError:  # pragma: no cover - optional in inference-only deployments
+    psutil = None  # type: ignore[assignment]
 import torch
-from aim import Run as AimRun
+try:
+    from aim import Run as AimRun
+except ImportError:  # pragma: no cover - optional in inference-only deployments
+    AimRun = None  # type: ignore[assignment]
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR
 

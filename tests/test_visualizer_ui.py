@@ -56,6 +56,24 @@ def test_obsidian_index_routes_serve_html(live_visualizer_server):
         assert 'src="/static/app.js"' in body
         assert 'id="shortcutsModal"' in body
         assert 'id="toggleShortcutsHintsBtn"' in body
+        assert 'id="modeSelectBtn"' in body
+        assert 'id="modeRotateBtn"' in body
+        assert 'id="modePanBtn"' in body
+        assert 'id="pitchSlider"' in body
+        assert 'id="autoOrbitBtn"' in body
+        assert 'id="recordVideoBtn"' in body
+        assert 'id="toggleFpsBtn"' in body
+        assert 'id="fpsOverlayBadge"' in body
+        assert 'id="toggleHighContrastBtn"' in body
+        assert 'id="elevationScaleLegend"' in body
+        assert 'id="cameraAngleReadout"' in body
+        assert 'id="createFriendRoomBtn"' in body
+        assert 'id="toggleLeftDrawerBtn"' in body
+        assert 'id="toggleRightDrawerBtn"' in body
+        assert 'id="connectionBanner"' in body
+        assert 'id="friendRoomBanner"' in body
+        assert 'id="copyInviteLinkBtn"' in body
+        assert 'id="mobileDrawerBackdrop"' in body
         assert "atelier.css" not in body
         assert "topograph.css" not in body
         assert "ui-switcher" not in body

@@ -881,6 +881,58 @@ canvas#boardCanvas {
   height: 100%;
   display: block;
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fps-overlay-badge {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  z-index: 18;
+  pointer-events: none;
+  display: none;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-overlay, var(--bg-panel));
+  border: 1px solid var(--toggle-active-border, var(--border-strong, var(--border)));
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong, var(--text-main));
+  box-shadow: var(--shadow-banner);
+}
+
+.fps-overlay-badge.visible {
+  display: inline-flex;
+}
+
+.fps-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.fps-overlay-badge.fps-good .fps-dot {
+  background: var(--accent-green);
+}
+
+.fps-overlay-badge.fps-mid .fps-dot {
+  background: var(--accent-gold);
+}
+
+.fps-overlay-badge.fps-low .fps-dot {
+  background: var(--danger);
+}
+
+body.is-recording-video #fpsOverlayBadge {
+  display: none !important;
 }
 
 .stage-dock {
@@ -896,7 +948,7 @@ canvas#boardCanvas {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 6px 12px;
   flex-wrap: wrap;
 }
@@ -905,6 +957,15 @@ canvas#boardCanvas {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
+}
+
+.dock-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 2px;
+  flex-shrink: 0;
 }
 
 .dock-label {
@@ -912,6 +973,21 @@ canvas#boardCanvas {
   font-weight: 600;
   color: var(--text-muted);
   margin-right: 2px;
+}
+
+.camera-angle-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  min-width: 68px;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .compass-btn {
@@ -1009,6 +1085,35 @@ canvas#boardCanvas {
 .swatch-capture { background: var(--accent-gold); border: 1.5px solid var(--text-strong, var(--text-main)); }
 .swatch-dim { background: var(--text-muted); opacity: 0.55; }
 .swatch-danger { background: var(--danger); }
+
+.elevation-scale-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.elevation-scale-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-right: 3px;
+}
+
+.elev-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  border: 1px solid rgba(0, 0, 0, 0.4);
+}
 
 /* --------------------------------------------------------------------------
    Contextual Canvas Overlays (Analytics Ribbon & Simulation Banner)
@@ -1346,6 +1451,46 @@ canvas#boardCanvas {
 
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+@keyframes spin-ccw {
+  to { transform: rotate(-360deg); }
+}
+
+#autoOrbitBtn.active-toggle .icon {
+  animation: spin-ccw 8s linear infinite;
+  will-change: transform;
+}
+
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+#recordVideoBtn.recording {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+@keyframes rec-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+#recordVideoBtn.recording .rec-dot {
+  animation: rec-pulse 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #autoOrbitBtn.active-toggle .icon,
+  #recordVideoBtn.recording .rec-dot {
+    animation: none;
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -1908,9 +2053,106 @@ canvas#boardCanvas {
   color: var(--text-muted);
 }
 
-@media (max-width: 1180px) {
-  .workspace {
-    grid-template-columns: 270px 1fr 295px !important;
+/* --------------------------------------------------------------------------
+   Online Multi-Room Banners & Responsive Mobile Drawers
+   -------------------------------------------------------------------------- */
+.mobile-drawer-btn {
+  display: none;
+}
+
+.drawer-backdrop {
+  display: none;
+  position: fixed;
+  inset: 46px 0 0 0;
+  background: rgba(8, 8, 7, 0.58);
+  z-index: 35;
+}
+
+.drawer-backdrop.open {
+  display: block;
+}
+
+.connection-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--accent-gold-bg);
+  border: 1px solid var(--accent-gold-border, var(--accent-gold));
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.friend-room-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.friend-room-info,
+.friend-room-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.friend-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+}
+
+@media (max-width: 1120px) {
+  .mobile-drawer-btn {
+    display: inline-flex;
+  }
+
+  #gameWorkspace {
+    grid-template-columns: 1fr;
+    grid-template-areas: "stage";
+  }
+
+  #leftSidebar,
+  #rightSidebar {
+    position: fixed;
+    top: 46px;
+    bottom: 0;
+    width: min(330px, 88vw);
+    z-index: 40;
+    box-shadow: var(--shadow-modal);
+    transition: transform 0.2s ease;
+  }
+
+  #leftSidebar {
+    left: 0;
+    transform: translateX(-104%);
+    border-right: 1px solid var(--border-strong, var(--border));
+  }
+
+  #rightSidebar {
+    right: 0;
+    transform: translateX(104%);
+    border-left: 1px solid var(--border-strong, var(--border));
+  }
+
+  #leftSidebar.drawer-open,
+  #rightSidebar.drawer-open {
+    transform: translateX(0);
   }
 }
 
@@ -1918,5 +2160,29 @@ canvas#boardCanvas {
   .shortcuts-grid,
   .import-actions {
     grid-template-columns: 1fr;
+  }
+
+  .brand-sub,
+  #viewpointBar,
+  #shortcutsMouseBar,
+  .dock-legend-row {
+    display: none;
+  }
+
+  .stage-topbar {
+    padding: 5px 8px;
+  }
+
+  .dock-controls-row {
+    padding: 5px 8px;
+    gap: 5px 6px;
+  }
+
+  .camera-angle-badge {
+    display: none;
+  }
+
+  .elev-slider {
+    width: 58px;
   }
 }

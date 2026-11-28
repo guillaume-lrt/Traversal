@@ -26,5 +26,8 @@ logs/
 .idea/
 scratch/
 
-# Local UI theme backups (kept locally, excluded from git)
+# Local UI theme backups & generated HF deployment staging (kept locally, excluded from git)
 ui_themes_backup/
+hf_space_dist/
+
+Demo/

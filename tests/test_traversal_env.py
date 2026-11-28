@@ -49,6 +49,7 @@ def test_terrain_generation_modes_and_slope_constraint():
             assert h.shape == (10, 10)
             assert h.dtype == np.int32
             assert np.all(h >= 0)
+            assert int(h.min()) == 0, f"Minimum terrain height not aligned to 0 in mode {mode}"
             # Orthogonal slope constraint: |h(r1, c1) - h(r2, c2)| <= 2
             diff_r = np.abs(h[1:, :] - h[:-1, :])
             diff_c = np.abs(h[:, 1:] - h[:, :-1])

@@ -59,6 +59,13 @@ from traversal_env import (
 from encoder import encode_both_static_tensors, encode_dynamic_tensor
 from model import TraversalDualStemNet, load_model_from_checkpoint, masked_softmax
 from mcts import MCTS, MCTSNode
+from online_bots import (
+    ONLINE_BOT_SPECS,
+    ONLINE_MAX_SIMS,
+    get_curated_online_agents,
+    get_default_online_bot_id,
+    warmup_engine,
+)
 from train import HeuristicAgent, search_best_heuristic_moves_numba, HEURISTIC_PRESETS
 
 
@@ -853,20 +860,40 @@ class VisualizerSession:
         self,
         checkpoint_dir: str = "checkpoints",
         elo_db: Optional[EloDatabase] = None,
+        device: Optional[str] = None,
+        public_mode: bool = False,
+        shared_model_cache: Optional[Dict[str, Tuple[float, TraversalDualStemNet, Dict[str, Any]]]] = None,
+        shared_cache_lock: Optional[threading.RLock] = None,
+        max_sims: Optional[int] = None,
     ) -> None:
         self.lock = threading.RLock()
         self.checkpoint_dir = checkpoint_dir
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.public_mode = bool(public_mode)
+        self.max_sims = int(max_sims) if max_sims is not None else (ONLINE_MAX_SIMS if self.public_mode else 2000)
+        if device is None or str(device).lower().strip() == "auto":
+            resolved_dev = "cuda" if torch.cuda.is_available() else "cpu"
+        else:
+            resolved_dev = str(device).lower().strip()
+        self.device = torch.device(resolved_dev)
         self.rng = np.random.default_rng()
 
         # Loaded neural network models cache: path -> (mtime, TraversalDualStemNet, meta)
-        self.model_cache: Dict[str, Tuple[float, TraversalDualStemNet, Dict[str, Any]]] = {}
+        self.model_cache: Dict[str, Tuple[float, TraversalDualStemNet, Dict[str, Any]]] = (
+            shared_model_cache if shared_model_cache is not None else {}
+        )
+        self.shared_cache_lock = shared_cache_lock if shared_cache_lock is not None else self.lock
         self.meta_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
         self.heuristic_agent = HeuristicAgent(rng=self.rng)
 
-        # Elo system and rating database
-        self.elo_db = elo_db if elo_db is not None else EloDatabase()
-        self.human_player_name: str = "Guillaume"
+        # Elo system and rating database (disabled in public online mode unless explicitly passed)
+        self.elo_db: Optional[EloDatabase]
+        if elo_db is not None:
+            self.elo_db = elo_db
+        elif self.public_mode:
+            self.elo_db = None
+        else:
+            self.elo_db = EloDatabase()
+        self.human_player_name: str = "Player" if self.public_mode else "Guillaume"
         self.match_session_id: str = uuid.uuid4().hex
         self.match_recorded: bool = False
         self.last_elo_update: Optional[Dict[str, Any]] = None
@@ -941,12 +968,19 @@ class VisualizerSession:
 
     def set_human_player_name(self, name: str) -> None:
         with self.lock:
-            clean_name = name.strip() or "Guillaume"
+            fallback = "Player" if self.public_mode else "Guillaume"
+            clean_name = name.strip() or fallback
             self.human_player_name = clean_name
-            self.elo_db.get_or_create_player(clean_name, kind="human", name=clean_name)
+            if self.elo_db is not None:
+                self.elo_db.get_or_create_player(clean_name, kind="human", name=clean_name)
 
     def _get_agent_rating(self, agent_id: str) -> float:
         with self.lock:
+            if self.elo_db is None:
+                for spec in ONLINE_BOT_SPECS:
+                    if spec["id"] == agent_id:
+                        return float(spec["elo_rating"])
+                return 1500.0
             target_id = self.human_player_name if agent_id == "human" else agent_id
             if target_id in self.elo_db.players:
                 return self.elo_db.players[target_id].rating
@@ -959,6 +993,8 @@ class VisualizerSession:
 
     def _get_agent_games_played(self, agent_id: str) -> int:
         with self.lock:
+            if self.elo_db is None:
+                return 0
             target_id = self.human_player_name if agent_id == "human" else agent_id
             if target_id in self.elo_db.players:
                 return int(self.elo_db.players[target_id].games_played)
@@ -973,9 +1009,10 @@ class VisualizerSession:
         with self.lock:
             if agent_id == "human":
                 return self.human_player_name
-            p = self.elo_db.players.get(agent_id)
-            if p and p.name:
-                return p.name
+            if self.elo_db is not None:
+                p = self.elo_db.players.get(agent_id)
+                if p and p.name:
+                    return p.name
             base_id, var_key, sims = parse_agent_variant(agent_id)
             if base_id == "heuristic":
                 if var_key in ("ultra", "8ply", "grandmaster", "gm"):
@@ -992,6 +1029,13 @@ class VisualizerSession:
 
     def list_available_agents(self, only_best: bool = True) -> List[Dict[str, Any]]:
         with self.lock:
+            if self.public_mode:
+                return get_curated_online_agents(
+                    self.checkpoint_dir,
+                    include_human=True,
+                    human_name=self.human_player_name,
+                    max_sims=self.max_sims,
+                )
             human_elo = int(round(self._get_agent_rating("human")))
             human_games = self._get_agent_games_played("human")
             agents = [
@@ -1140,6 +1184,8 @@ class VisualizerSession:
 
     def _default_ai_agent(self) -> str:
         with self.lock:
+            if self.public_mode:
+                return get_default_online_bot_id(self.checkpoint_dir)
             rel_paths = self._discover_checkpoint_relpaths()
             for rel in rel_paths:
                 if os.path.basename(rel) == "best.pt":
@@ -1222,20 +1268,21 @@ class VisualizerSession:
                     )
 
             mtime = os.path.getmtime(path)
-            if base_name in self.model_cache:
-                cached_mtime, cached_model, cached_meta = self.model_cache[base_name]
-                if abs(cached_mtime - mtime) < 1e-3:
-                    return cached_model, cached_meta
+            with self.shared_cache_lock:
+                if base_name in self.model_cache:
+                    cached_mtime, cached_model, cached_meta = self.model_cache[base_name]
+                    if abs(cached_mtime - mtime) < 1e-3:
+                        return cached_model, cached_meta
 
-            model, meta_loaded = load_model_from_checkpoint(path, device=self.device)
-            meta: Dict[str, Any] = {}
-            for k in ("iteration", "loss_total", "heuristic_win_rate", "best_win_rate"):
-                if k in meta_loaded:
-                    meta[k] = float(meta_loaded[k]) if isinstance(meta_loaded[k], (int, float)) else meta_loaded[k]
-            model.eval()
-            self.model_cache[base_name] = (mtime, model, meta)
-            self.meta_cache[base_name] = (mtime, meta)
-            return model, meta
+                model, meta_loaded = load_model_from_checkpoint(path, device=self.device)
+                meta: Dict[str, Any] = {}
+                for k in ("iteration", "loss_total", "heuristic_win_rate", "best_win_rate"):
+                    if k in meta_loaded:
+                        meta[k] = float(meta_loaded[k]) if isinstance(meta_loaded[k], (int, float)) else meta_loaded[k]
+                model.eval()
+                self.model_cache[base_name] = (mtime, model, meta)
+                self.meta_cache[base_name] = (mtime, meta)
+                return model, meta
 
     def new_game(
         self,
@@ -1254,9 +1301,9 @@ class VisualizerSession:
             if p2_agent is not None:
                 self.p2_agent = p2_agent
             if p1_sims is not None:
-                self.p1_sims = max(1, min(2000, int(p1_sims)))
+                self.p1_sims = max(1, min(self.max_sims, int(p1_sims)))
             if p2_sims is not None:
-                self.p2_sims = max(1, min(2000, int(p2_sims)))
+                self.p2_sims = max(1, min(self.max_sims, int(p2_sims)))
 
             game = TraversalGame(terrain_mode=self.terrain_mode, seed=seed)
             self.history = [(game.clone(), None, None)]
@@ -1281,9 +1328,9 @@ class VisualizerSession:
             if p2_agent is not None:
                 self.p2_agent = p2_agent
             if p1_sims is not None:
-                self.p1_sims = max(1, min(2000, int(p1_sims)))
+                self.p1_sims = max(1, min(self.max_sims, int(p1_sims)))
             if p2_sims is not None:
-                self.p2_sims = max(1, min(2000, int(p2_sims)))
+                self.p2_sims = max(1, min(self.max_sims, int(p2_sims)))
             return self._serialize_current_state()
 
     def jump_to_ply(self, target_cursor: int) -> Dict[str, Any]:
@@ -1418,6 +1465,9 @@ class VisualizerSession:
 
             # Flip vertically for engine canonical perspective (P1 moving Row 0 -> Row 9)
             terrain_arr = np.asarray(raw_board, dtype=np.int32)[::-1, :].copy()
+            min_h = int(terrain_arr.min())
+            if min_h > 0:
+                terrain_arr = terrain_arr - np.int32(min_h)
 
             # 4. Mode: Terrain Only
             if mode == "terrain_only":
@@ -1802,13 +1852,13 @@ class VisualizerSession:
                     agent_id = self._default_ai_agent()
 
             sims = num_sims if num_sims is not None else (self.p1_sims if p == 0 else self.p2_sims)
-            sims = max(1, min(2000, int(sims)))
+            sims = max(1, min(self.max_sims, int(sims)))
 
             base_id, var_key, preset_sims = parse_agent_variant(agent_id, default_sims=sims)
             if "heuristic" in base_id:
                 _, analysis = self._run_heuristic_analysis(game, agent_id=agent_id)
             else:
-                effective_sims = sims if num_sims is not None else preset_sims
+                effective_sims = max(1, min(self.max_sims, int(sims if num_sims is not None else preset_sims)))
                 _, analysis = self._run_mcts_analysis(game, base_id, effective_sims)
 
             self.history[self.cursor] = (game, move_rec, analysis)
@@ -1965,7 +2015,7 @@ class VisualizerSession:
             if "heuristic" in base_id:
                 chosen_action, analysis = self._run_heuristic_analysis(game_before, agent_id=agent_id)
             else:
-                effective_sims = sims if sims is not None else preset_sims
+                effective_sims = max(1, min(self.max_sims, int(sims if sims is not None else preset_sims)))
                 chosen_action, analysis = self._run_mcts_analysis(game_before, base_id, effective_sims)
 
             # Save the analysis onto the pre-move state as well
@@ -2008,7 +2058,7 @@ class VisualizerSession:
 
     def _check_and_record_match(self, game: TraversalGame) -> None:
         with self.lock:
-            if self.match_recorded or not game.done:
+            if self.public_mode or self.elo_db is None or self.match_recorded or not game.done:
                 return
 
             p1_id = self._normalize_agent_id(self.p1_agent, self.p1_sims)
@@ -2180,6 +2230,8 @@ class VisualizerSession:
                     "p2_sims": self.p2_sims,
                     "terrain_mode": self.terrain_mode,
                     "device": str(self.device),
+                    "public_mode": bool(self.public_mode),
+                    "max_sims": int(self.max_sims),
                 },
                 "elo": {
                     "human_player_name": self.human_player_name,
@@ -2228,7 +2280,8 @@ class VisualizerHTTPHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
         self.end_headers()
         self.wfile.write(content)
 
@@ -2450,9 +2503,38 @@ def main() -> None:
         default="checkpoints",
         help="Directory containing trained .pt checkpoints",
     )
+    parser.add_argument(
+        "--device",
+        type=str,
+        default="auto",
+        choices=["auto", "cpu", "cuda"],
+        help="Inference device (default: auto)",
+    )
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=None,
+        help="Optional PyTorch CPU intra-op thread count",
+    )
+    parser.add_argument(
+        "--no-warmup",
+        action="store_true",
+        help="Skip startup Numba & PyTorch engine warm-up",
+    )
     args = parser.parse_args()
 
-    SESSION = VisualizerSession(checkpoint_dir=args.checkpoint_dir)
+    if args.threads is not None and args.threads > 0:
+        torch.set_num_threads(args.threads)
+
+    SESSION = VisualizerSession(checkpoint_dir=args.checkpoint_dir, device=args.device)
+    if not args.no_warmup:
+        warm = warmup_engine(
+            checkpoint_dir=args.checkpoint_dir,
+            preload_models=False,
+            device=str(SESSION.device),
+            num_threads=args.threads,
+        )
+        print(f"[Traversal Visualizer] Warmed up Numba & inference in {warm['total_ms']:.1f} ms")
     ThreadingHTTPServer.allow_reuse_address = True
     server = ThreadingHTTPServer((args.host, args.port), VisualizerHTTPHandler)
     url = f"http://{args.host}:{args.port}"

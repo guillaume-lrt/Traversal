@@ -47,6 +47,15 @@
           </svg>
           <span>Swap</span>
         </button>
+        <button id="createFriendRoomBtn" style="display:none;" title="Create a 1v1 room and copy a shareable invite link for a friend">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+            <line x1="20" y1="8" x2="20" y2="14"></line>
+            <line x1="23" y1="11" x2="17" y2="11"></line>
+          </svg>
+          <span>1v1 Friend</span>
+        </button>
         <button id="openImportModalBtn" title="Import a match or terrain from traversalgame.com">
           <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -86,8 +95,14 @@
 
       <span class="header-divider"></span>
 
-      <!-- Audio & Optional Shortcuts -->
+      <!-- Audio, Mobile Drawers & Shortcuts -->
       <div class="header-group">
+        <button id="toggleLeftDrawerBtn" class="mobile-drawer-btn" title="Show/hide Players, Piece Roster &amp; Combat Inspector">
+          <span>Players</span>
+        </button>
+        <button id="toggleRightDrawerBtn" class="mobile-drawer-btn" title="Show/hide MCTS Analysis &amp; Move Log">
+          <span>Analysis</span>
+        </button>
         <button id="toggleSoundBtn" class="active-toggle" title="Move sounds: ON [M]">
           <svg class="icon icon-sm" id="soundIconOn" viewBox="0 0 24 24" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -95,6 +110,14 @@
           </svg>
           <span class="btn-label">Sound</span>
           <kbd class="kbd-hint">M</kbd>
+        </button>
+
+        <button id="toggleFpsBtn" title="Show/hide live render framerate &amp; frame time [I] (hidden from recordings)" aria-pressed="false">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span class="btn-label">FPS</span>
+          <kbd class="kbd-hint">I</kbd>
         </button>
 
         <button id="toggleShortcutsHintsBtn" title="Toggle inline keyboard shortcut badges [K]">
@@ -199,6 +222,24 @@
           </div>
         </div>
 
+        <div id="connectionBanner" class="connection-banner" style="display:none;">
+          <span class="spinner visible" aria-hidden="true"></span>
+          <span id="connectionBannerText">Connecting to server...</span>
+        </div>
+
+        <div id="friendRoomBanner" class="friend-room-banner" style="display:none;">
+          <div class="friend-room-info">
+            <span class="badge badge-turn-active">1v1 Friend Room <strong id="friendRoomCode">------</strong></span>
+            <span id="friendRoleBadge" class="friend-pill">Player 1</span>
+            <span id="friendPresenceBadge" class="friend-pill muted-hint">Waiting for friend...</span>
+          </div>
+          <div class="friend-room-actions">
+            <button id="copyInviteLinkBtn" class="btn-primary" title="Copy shareable 1v1 invite link">Copy Invite Link</button>
+            <button id="friendSwapSeatsBtn" title="Swap Player 1 / Player 2 seats and start a fresh match">Swap Seats</button>
+            <button id="leaveFriendRoomBtn" class="btn-subtle" title="Leave 1v1 room and play Solo vs Bot">Solo vs Bot</button>
+          </div>
+        </div>
+
         <div id="eloAlertBanner" class="elo-alert-banner"></div>
       </div>
 
@@ -258,6 +299,10 @@
         </div>
 
         <canvas id="boardCanvas"></canvas>
+        <div id="fpsOverlayBadge" class="fps-overlay-badge tabular" aria-hidden="true">
+          <span class="fps-dot" aria-hidden="true"></span>
+          <span id="fpsOverlayText">0 FPS (idle)</span>
+        </div>
 
         <!-- Contextual Simulation Mode Banner -->
         <div id="simulationBanner" class="simulation-banner">
@@ -285,13 +330,39 @@
       <div class="stage-dock">
         <div class="dock-controls-row">
           <div class="dock-group">
+            <div class="segmented" role="group" aria-label="Canvas Interaction Mode">
+              <button id="modeSelectBtn" class="active-toggle" title="Select &amp; move pieces (Left-click) — Left-drag (off pieces) translates, Ctrl+Left-drag rotates [1]">
+                <span>Play</span><kbd class="kbd-hint">1</kbd>
+              </button>
+              <button id="modeRotateBtn" title="Drag on board to continuously rotate &amp; tilt in real time [2]">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-3.2-6.9"></path>
+                  <polyline points="21 3 21 9 15 9"></polyline>
+                </svg>
+                <span>Rotate</span><kbd class="kbd-hint">2</kbd>
+              </button>
+              <button id="modePanBtn" title="Drag on board to continuously pan/translate in real time [3]">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <polyline points="5 9 2 12 5 15"></polyline>
+                  <polyline points="9 5 12 2 15 5"></polyline>
+                  <polyline points="15 19 12 22 9 19"></polyline>
+                  <polyline points="19 9 22 12 19 15"></polyline>
+                  <line x1="2" y1="12" x2="22" y2="12"></line>
+                  <line x1="12" y1="2" x2="12" y2="22"></line>
+                </svg>
+                <span>Translate</span><kbd class="kbd-hint">3</kbd>
+              </button>
+            </div>
+
+            <span class="dock-divider"></span>
+
             <div class="segmented" role="group" aria-label="Board Projection">
-              <button id="view3dBtn" class="active-toggle" title="3D Isometric / Perspective View [V]">3D</button>
+              <button id="view3dBtn" class="active-toggle" title="3D Perspective View [V]">3D</button>
               <button id="view2dBtn" title="2D Top-Down Tactical View [V]">2D</button>
               <kbd class="kbd-hint">V</kbd>
             </div>
 
-            <button id="rotCcwBtn" class="icon-btn" title="Rotate View 45° CCW [Q or []">
+            <button id="rotCcwBtn" class="icon-btn" title="Tap: -45° | Hold: Rotate CCW continuously [Q or []">
               <span>⟲</span><kbd class="kbd-hint">Q</kbd>
             </button>
 
@@ -317,17 +388,43 @@
               <button class="compass-btn" data-vp="7" title="South-East (SE) Corner">SE</button>
             </div>
 
-            <button id="rotCwBtn" class="icon-btn" title="Rotate View 45° CW [E or ]]">
+            <button id="rotCwBtn" class="icon-btn" title="Tap: +45° | Hold: Rotate CW continuously [E or ]]">
               <span>⟳</span><kbd class="kbd-hint">E</kbd>
             </button>
 
-            <button id="flipBoardBtn" title="Flip view 180° [F]">
+            <button id="autoOrbitBtn" title="Slowly orbit anti-clockwise around the board [O]" aria-pressed="false">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3.2-6.9"></path>
+                <polyline points="3 3 3 9 9 9"></polyline>
+              </svg>
+              <span>Orbit</span><kbd class="kbd-hint">O</kbd>
+            </button>
+
+            <button id="recordVideoBtn" title="Record 30fps video of the full game window [C]" aria-pressed="false">
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span class="btn-label tabular">Record</span><kbd class="kbd-hint">C</kbd>
+            </button>
+
+            <button id="flipBoardBtn" title="Flip perspective 180° [F]">
               <span>Flip</span><kbd class="kbd-hint">F</kbd>
             </button>
           </div>
 
           <div class="dock-group">
             <button id="toggleArrowsBtn" class="active-toggle" title="Show/hide MCTS candidate move arrows">Arrows</button>
+            <button id="toggleHighContrastBtn" title="Toggle High Contrast terrain elevation mode [T]" aria-pressed="false">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"></path>
+              </svg>
+              <span>High Contrast</span><kbd class="kbd-hint">T</kbd>
+            </button>
+
+            <div class="dock-group" id="pitchControlBar">
+              <span class="dock-label">Tilt</span>
+              <input type="range" id="pitchSlider" class="elev-slider" min="18" max="90" value="38" title="Adjust camera tilt angle (18° low 3D -> 90° top-down 2D)" />
+              <span id="cameraAngleReadout" class="camera-angle-badge" title="Current camera yaw &amp; tilt">45° / 38°</span>
+            </div>
 
             <div class="dock-group" id="elevationControlBar">
               <span class="dock-label">Relief</span>
@@ -336,7 +433,7 @@
 
             <div class="zoom-widget">
               <button class="zoom-btn" id="zoomOutBtn" title="Zoom Out (Mouse Wheel Down)">−</button>
-              <span class="zoom-level-badge" id="zoomResetBtn" title="Reset Zoom & Pan [R] (or Double-Click board)">140%</span>
+              <span class="zoom-level-badge" id="zoomResetBtn" title="Reset Camera, Zoom &amp; Pan [R] (or Double-Click board)">100%</span>
               <kbd class="kbd-hint">R</kbd>
               <button class="zoom-btn" id="zoomInBtn" title="Zoom In (Mouse Wheel Up)">+</button>
             </div>
@@ -353,13 +450,15 @@
             <span class="legend-item"><span class="swatch swatch-dim"></span>Blocked</span>
             <span class="legend-item"><span class="swatch swatch-danger"></span>Attack &lt; Def</span>
           </div>
+          <div id="elevationScaleLegend" class="elevation-scale-legend" style="display:none;" aria-label="High Contrast Elevation Scale"></div>
         </div>
 
         <div class="shortcuts-mouse-bar" id="shortcutsMouseBar">
-          <span><strong>Mouse:</strong></span>
+          <span><strong>Mouse / Touch:</strong></span>
+          <span class="mouse-tip"><span class="kbd-cap">Left-Drag</span> Translate</span>
+          <span class="mouse-tip"><span class="kbd-cap">Ctrl+Drag</span> Rotate 3D</span>
           <span class="mouse-tip"><span class="kbd-cap">Wheel</span> Zoom</span>
-          <span class="mouse-tip"><span class="kbd-cap">Ctrl+Drag</span> Pan Board</span>
-          <span class="mouse-tip"><span class="kbd-cap">Dbl-Click</span> Reset View</span>
+          <span class="mouse-tip"><span class="kbd-cap">Dbl-Click</span> Reset Camera</span>
           <span class="mouse-tip"><span class="kbd-cap">Right-Click</span> Select Piece</span>
           <span class="mouse-tip"><span class="kbd-cap">Shift+Click</span> Force Inspect</span>
           <span class="mouse-tip"><span class="kbd-cap">?</span> All Shortcuts</span>
@@ -763,6 +862,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="mobileDrawerBackdrop" class="drawer-backdrop"></div>
 
   <script src="/static/app.js"></script>
 </body>

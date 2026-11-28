@@ -90,6 +90,25 @@ def test_import_online_game_terrain_only():
     assert state["terrain"] == expected_terrain
 
 
+def test_import_online_game_shifts_elevated_terrain_to_zero():
+    session = VisualizerSession()
+    test_board = [[2 + (r + c) % 3 for c in range(10)] for r in range(10)]
+    game_id = "e82df628-2029-492a-b5b4-948d10216088"
+    blob = _create_mock_blob(test_board, game_id)
+
+    raw_json = {"s": blob, "game_id": game_id}
+    state = session.import_online_game(
+        game_url_or_id=f"https://www.traversalgame.com/game/{game_id}",
+        mode="terrain_only",
+        raw_json=raw_json,
+    )
+
+    imported = np.asarray(state["terrain"], dtype=np.int32)
+    assert int(imported.min()) == 0
+    expected_terrain = np.asarray(test_board, dtype=np.int32)[::-1, :] - 2
+    assert np.array_equal(imported, expected_terrain)
+
+
 def test_import_online_game_full():
     session = VisualizerSession()
     # Flat terrain

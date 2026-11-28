@@ -391,5 +391,13 @@ def load_model_from_checkpoint(
         dynamic_channels=dynamic_channels,
         encoder_version=encoder_version,
     ).to(device)
-    model.load_state_dict(state_dict)
+    load_sd = {
+        k: (
+            v.to(dtype=torch.float32)
+            if isinstance(v, torch.Tensor) and v.is_floating_point() and v.dtype != torch.float32
+            else v
+        )
+        for k, v in state_dict.items()
+    }
+    model.load_state_dict(load_sd)
     return model, metadata

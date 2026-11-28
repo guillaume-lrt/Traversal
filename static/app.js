@@ -6,26 +6,28 @@
 // Obsidian Canvas Palette
 // ---------------------------------------------------------------------------
 const CANVAS_THEME = {
-  // Obsidian: Neutral matte basalt & graphite dark studio (zero blue-slate tint)
+  // Obsidian: Neutral matte basalt-to-sandstone studio palette (step contrast visible without bright heatmap glare)
   elevation: [
-    { top: "#242422", left: "#181816", right: "#121210" }, // 0
-    { top: "#2b2b28", left: "#1d1d1a", right: "#151513" }, // 1
-    { top: "#33332e", left: "#23231f", right: "#191916" }, // 2
-    { top: "#3c3c35", left: "#292924", right: "#1e1e1a" }, // 3
-    { top: "#46473d", left: "#30312a", right: "#23241e" }, // 4
-    { top: "#535446", left: "#393a30", right: "#292a22" }, // 5
-    { top: "#62614f", left: "#444337", right: "#313027" }, // 6
-    { top: "#736f5a", left: "#514e3f", right: "#3b382d" }, // 7
-    { top: "#867e66", left: "#5f5948", right: "#454134" }, // 8
-    { top: "#9c9178", left: "#706856", right: "#524c3e" }, // 9
-    { top: "#b8ad96", left: "#877f6d", right: "#635d50" }, // 10+
+    { top: "#1d1f21", left: "#141517", right: "#0e0f10" }, // 0
+    { top: "#2b2e2f", left: "#1e2021", right: "#151718" }, // 1
+    { top: "#3b3e3b", left: "#292b29", right: "#1d1f1d" }, // 2
+    { top: "#4d5046", left: "#363831", right: "#262822" }, // 3
+    { top: "#626250", left: "#454538", right: "#313127" }, // 4
+    { top: "#79745a", left: "#56523f", right: "#3d3a2c" }, // 5
+    { top: "#928766", left: "#696149", right: "#4b4534" }, // 6
+    { top: "#ab9c75", left: "#7c7053", right: "#59503b" }, // 7
+    { top: "#c2b086", left: "#8e8061", right: "#665c45" }, // 8
+    { top: "#d4c39a", left: "#9d8f70", right: "#726750" }, // 9
+    { top: "#e3d5b2", left: "#aa9f84", right: "#7c745f" }, // 10+
   ],
-  gridStroke: "rgba(234, 231, 223, 0.16)",
+  gridStroke: "rgba(234, 231, 223, 0.19)",
   gridStrokeAnalytics: "rgba(255, 255, 255, 0.25)",
   pillarStroke: "rgba(0, 0, 0, 0.42)",
-  contourStroke: "rgba(255, 255, 255, 0.10)",
+  contourStroke: "rgba(255, 255, 255, 0.18)",
   coordColor: "rgba(186, 181, 169, 0.78)",
-  heightLabelColor: "rgba(234, 231, 223, 0.62)",
+  heightLabelColor: "rgba(240, 237, 228, 0.78)",
+  heightLabelColorDark: "rgba(22, 22, 20, 0.80)",
+  stageBg: "#121210",
   fontSans: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   fontMono: 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace',
   finishZone: {
@@ -105,6 +107,20 @@ function getCanvasTheme() {
   return CANVAS_THEME;
 }
 
+const HIGH_CONTRAST_ELEVATION = [
+  { top: "#131722", left: "#0c0f17", right: "#080a10", darkText: false }, // 0
+  { top: "#17415e", left: "#102e42", right: "#0a1f2e", darkText: false }, // 1
+  { top: "#12737c", left: "#0c5259", right: "#08383d", darkText: false }, // 2
+  { top: "#2ea365", left: "#21784a", right: "#175434", darkText: false }, // 3
+  { top: "#8dc738", left: "#699628", right: "#4a6b1b", darkText: true },  // 4
+  { top: "#ebd834", left: "#b5a624", right: "#827718", darkText: true },  // 5
+  { top: "#f59227", left: "#bd6e1a", right: "#874e11", darkText: true },  // 6
+  { top: "#d65694", left: "#a33d6f", right: "#73294d", darkText: false }, // 7
+  { top: "#f2b3d6", left: "#bd88a5", right: "#8a6177", darkText: true },  // 8
+  { top: "#d6edf7", left: "#a3b8c2", right: "#73838a", darkText: true },  // 9
+  { top: "#fafaf5", left: "#c7c7c0", right: "#94948e", darkText: true },  // 10+
+];
+
 // ---------------------------------------------------------------------------
 // Optional Keyboard Shortcuts Display & Centralized Shortcuts Registry
 // ---------------------------------------------------------------------------
@@ -112,11 +128,15 @@ const SHORTCUT_GROUPS = [
   {
     title: "Camera & View",
     items: [
-      { keys: ["Q", "["], desc: "Rotate camera 45° counter-clockwise" },
-      { keys: ["E", "]"], desc: "Rotate camera 45° clockwise" },
+      { keys: ["1", "2", "3"], desc: "Canvas mode: Play / Rotate / Translate" },
+      { keys: ["Q", "["], desc: "Rotate 45° CCW (hold button to spin)" },
+      { keys: ["E", "]"], desc: "Rotate 45° CW (hold button to spin)" },
+      { keys: ["O"], desc: "Toggle slow anti-clockwise orbit" },
+      { keys: ["C"], desc: "Start / stop 30fps full-window video recording" },
       { keys: ["F"], desc: "Flip perspective 180°" },
       { keys: ["V"], desc: "Toggle 3D / 2D board projection" },
-      { keys: ["R"], desc: "Reset zoom and pan" },
+      { keys: ["T"], desc: "Toggle High Contrast terrain elevation mode" },
+      { keys: ["R"], desc: "Reset camera angle, zoom, and pan" },
     ],
   },
   {
@@ -141,12 +161,14 @@ const SHORTCUT_GROUPS = [
   {
     title: "Board & Interface",
     items: [
+      { keys: ["Left-Drag"], desc: "Translate board when not on a piece (or Translate mode)" },
+      { keys: ["Ctrl + Drag"], desc: "Rotate 3D camera freely (or Right-Drag / Rotate mode)" },
       { keys: ["Wheel"], desc: "Zoom board in / out" },
-      { keys: ["Ctrl + Drag"], desc: "Pan board (or Middle-Click drag)" },
-      { keys: ["Dbl-Click"], desc: "Reset board zoom and pan" },
+      { keys: ["Dbl-Click"], desc: "Reset camera angle, zoom, and pan" },
       { keys: ["Right-Click"], desc: "Select piece for inspection" },
       { keys: ["Shift + Click"], desc: "Inspect square without moving" },
       { keys: ["M"], desc: "Mute / unmute move audio" },
+      { keys: ["I"], desc: "Show / hide live FPS counter (hidden in video)" },
       { keys: ["K"], desc: "Show / hide inline keycap hints" },
       { keys: ["?"], desc: "Open this shortcuts reference" },
       { keys: ["Esc"], desc: "Close open modal or exit Analytics" },
@@ -154,12 +176,26 @@ const SHORTCUT_GROUPS = [
   },
 ];
 
-let showShortcutHints = localStorage.getItem("traversal_show_shortcuts") === "1";
+function safeStorageGet(store, key, fallback = null) {
+  try {
+    return store ? store.getItem(key) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function safeStorageSet(store, key, value) {
+  try {
+    if (store) store.setItem(key, value);
+  } catch (_) {}
+}
+
+let showShortcutHints = safeStorageGet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_show_shortcuts") === "1";
 
 function setShortcutHintsVisible(visible) {
   showShortcutHints = Boolean(visible);
   document.body.classList.toggle("show-shortcuts", showShortcutHints);
-  localStorage.setItem("traversal_show_shortcuts", showShortcutHints ? "1" : "0");
+  safeStorageSet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_show_shortcuts", showShortcutHints ? "1" : "0");
 
   const headerBtn = document.getElementById("toggleShortcutsHintsBtn");
   if (headerBtn) {
@@ -173,6 +209,7 @@ function setShortcutHintsVisible(visible) {
   }
 
   // Trigger redraw since bottom bar height changes slightly when mouse bar toggles
+  invalidateCanvasSize();
   requestAnimationFrame(() => drawBoard());
 }
 
@@ -232,21 +269,67 @@ function isAnyModalOpen() {
 }
 
 // ---------------------------------------------------------------------------
-// Global UI State
+// Global UI State & Continuous 3D Camera Parameters
 // ---------------------------------------------------------------------------
+const DEFAULT_YAW = 45;
+const DEFAULT_PITCH = 38;
+const MIN_PITCH = 18;
+const MAX_PITCH = 90;
+const DEFAULT_ZOOM = 1.0;
+const AUTO_ORBIT_DEG_PER_SEC = 10.8;
+const RECORD_FPS = 30;
+const RECORD_FRAME_MS = 1000 / RECORD_FPS;
+const RECORD_BITRATE_BPS = 12_000_000;
+const RECORD_MAX_DIM = 1920;
+
 let appState = null;
 let selectedPlayer = null;    // 0 (P1) or 1 (P2)
 let selectedPieceIdx = null;  // 0..5
 let hoveredCell = null;       // { r, c } or { finishPlayer: 0|1 }
 let hoveredCandidate = null;  // candidate move object from table
-let viewMode = "3d";          // "3d" | "2d"
-let viewpointIndex = 1;       // 0..7 (S, SW, W, NW, N, NE, E, SE)
-let flipBoard = false;        // true when viewpointIndex is North-facing
+
+let cameraYaw = DEFAULT_YAW;        // degrees [0, 360): 0=S, 45=SW, 90=W, 135=NW, 180=N, 225=NE, 270=E, 315=SE
+let cameraPitch = DEFAULT_PITCH;    // degrees [18, 90]: 90 = pure top-down 2D orthographic
+let last3DPitch = DEFAULT_PITCH;
+let last3DYaw = DEFAULT_YAW;
+let yawChangedIn2D = false;
+let interactionMode = "select";     // "select" | "rotate" | "pan"
+
+let viewMode = "3d";                // derived: "3d" | "2d"
+let viewpointIndex = 1;             // derived nearest 45° slot 0..7
+let flipBoard = false;              // derived: true when North-facing
 let showAiArrows = true;
+let highContrastTerrain = safeStorageGet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_high_contrast_terrain") === "1";
 let elevScale = 12;
 let isBusy = false;
 let autoPlayActive = false;
 let autoPlayTimer = null;
+let autoOrbitActive = false;
+let autoOrbitRaf = null;
+let isRecordingVideo = false;
+let isStartingRecording = false;
+let recordingSourceMode = null; // "window" | "canvas" | null
+let mediaRecorder = null;
+let recordStream = null;
+let recordedChunks = [];
+let recordStartTime = 0;
+let recordTimerId = null;
+let recordKeepAliveRaf = null;
+let recordTargetW = 0;
+let recordTargetH = 0;
+let recordLogicalW = 0;
+let recordLogicalH = 0;
+let recordSelectedExt = "webm";
+let cachedCanvasW = 0;
+let cachedCanvasH = 0;
+let lastBoardDrawTime = 0;
+let showFpsCounter = safeStorageGet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_show_fps") === "1";
+let fpsFrameTimestamps = [];
+let fpsRenderMsEma = 0;
+let fpsHasRenderSample = false;
+let fpsUpdateTimerId = null;
+let fpsLastRecordedTime = 0;
+const DEFAULT_DOC_TITLE = typeof document !== "undefined" ? document.title : "Traversal";
 let showPieceFinishPath = false;
 
 function getSelectedPieceInfo() {
@@ -267,7 +350,7 @@ function getSelectedPieceInfo() {
 // DOM Elements
 // ---------------------------------------------------------------------------
 const canvas = document.getElementById("boardCanvas");
-const ctx = canvas.getContext("2d");
+const ctx = canvas.getContext("2d", { alpha: false }) || canvas.getContext("2d");
 
 const PIECE_SHORT = ["E0", "E1", "V0", "V1", "S0", "S1"];
 const PIECE_ROLE_DESC = {
@@ -277,23 +360,324 @@ const PIECE_ROLE_DESC = {
 };
 
 // ---------------------------------------------------------------------------
-// API Helpers
+// API Helpers, Multi-Room Session & Real-Time WebSocket Sync
 // ---------------------------------------------------------------------------
+let multiRoomEnabled = false;
+let publicMode = false;
+let activeRoomId = null;
+let roomClientToken = null;
+let roomWs = null;
+let roomWsPingTimer = null;
+let roomWsReconnectTimer = null;
+let roomWsBackoffMs = 1000;
+let roomWsClosingIntentionally = false;
+let lastObservedPly = -1;
+
+function setConnectionBanner(visible, text = "Connecting to server...") {
+  const el = document.getElementById("connectionBanner");
+  const txt = document.getElementById("connectionBannerText");
+  if (!el) return;
+  if (txt) txt.textContent = text;
+  el.style.display = visible ? "flex" : "none";
+}
+
+function resolveApiEndpoint(endpoint) {
+  if (!multiRoomEnabled || !activeRoomId) return endpoint;
+  const roomMap = {
+    "/api/state": `/api/rooms/${activeRoomId}/state`,
+    "/api/new_game": `/api/rooms/${activeRoomId}/new_game`,
+    "/api/settings": `/api/rooms/${activeRoomId}/settings`,
+    "/api/move": `/api/rooms/${activeRoomId}/move`,
+    "/api/ai_move": `/api/rooms/${activeRoomId}/ai_move`,
+    "/api/analyze": `/api/rooms/${activeRoomId}/analyze`,
+    "/api/jump": `/api/rooms/${activeRoomId}/jump`,
+    "/api/simulation/start": `/api/rooms/${activeRoomId}/simulation/start`,
+    "/api/simulation/reset": `/api/rooms/${activeRoomId}/simulation/reset`,
+    "/api/simulation/exit": `/api/rooms/${activeRoomId}/simulation/exit`,
+    "/api/analytics": `/api/rooms/${activeRoomId}/analytics`,
+    "/api/elo/player_name": `/api/rooms/${activeRoomId}/player_name`,
+  };
+  return roomMap[endpoint] || endpoint;
+}
+
+function buildApiHeaders(extra = {}) {
+  const headers = { "Content-Type": "application/json", ...extra };
+  if (roomClientToken) {
+    headers["X-Client-Token"] = roomClientToken;
+  }
+  return headers;
+}
+
 async function apiPost(endpoint, payload = {}) {
-  const res = await fetch(endpoint, {
+  const target = resolveApiEndpoint(endpoint);
+  const res = await fetch(target, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: buildApiHeaders(),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || "Request failed");
+    throw new Error(err.detail || err.error || "Request failed");
   }
   return await res.json();
 }
 
+function getRoomInviteUrl(roomId = activeRoomId) {
+  if (!roomId) return window.location.href;
+  const u = new URL(window.location.href);
+  u.searchParams.set("room", roomId);
+  return u.toString();
+}
+
+function updateRoomUrlParam(roomId) {
+  try {
+    const u = new URL(window.location.href);
+    if (roomId) u.searchParams.set("room", roomId);
+    else u.searchParams.delete("room");
+    window.history.replaceState(null, "", u.toString());
+  } catch (_) {}
+}
+
+function closeRoomWebSocket() {
+  roomWsClosingIntentionally = true;
+  if (roomWsPingTimer) {
+    clearInterval(roomWsPingTimer);
+    roomWsPingTimer = null;
+  }
+  if (roomWsReconnectTimer) {
+    clearTimeout(roomWsReconnectTimer);
+    roomWsReconnectTimer = null;
+  }
+  if (roomWs) {
+    try {
+      roomWs.close();
+    } catch (_) {}
+    roomWs = null;
+  }
+}
+
+function applyIncomingRoomState(nextState) {
+  if (!nextState) return;
+  const prevPly = lastObservedPly;
+  const nextPly = typeof nextState.ply_count === "number" ? nextState.ply_count : prevPly;
+  const isNewMove = prevPly >= 0 && nextPly > prevPly && nextState.last_move;
+  lastObservedPly = nextPly;
+  appState = nextState;
+  if (isNewMove) {
+    playChessMoveSound(appState.last_move);
+  }
+  populateAgentDropdowns();
+  syncControlsFromState();
+  autoSelectDefaultPiece();
+  renderAll();
+  scheduleAiIfNeeded();
+}
+
+function connectRoomWebSocket() {
+  if (!multiRoomEnabled || !activeRoomId || typeof WebSocket === "undefined") return;
+  closeRoomWebSocket();
+  roomWsClosingIntentionally = false;
+
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const tokQ = roomClientToken ? `?token=${encodeURIComponent(roomClientToken)}` : "";
+  const wsUrl = `${proto}//${window.location.host}/ws/${activeRoomId}${tokQ}`;
+
+  const ws = new WebSocket(wsUrl);
+  roomWs = ws;
+
+  ws.onopen = () => {
+    roomWsBackoffMs = 1000;
+    setConnectionBanner(false);
+    if (roomWsPingTimer) clearInterval(roomWsPingTimer);
+    roomWsPingTimer = setInterval(() => {
+      if (roomWs && roomWs.readyState === WebSocket.OPEN) {
+        try {
+          roomWs.send(JSON.stringify({ type: "ping" }));
+        } catch (_) {}
+      }
+    }, 25000);
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      if (msg.type === "state" && msg.state) {
+        applyIncomingRoomState(msg.state);
+      } else if (msg.type === "presence" && msg.room && appState) {
+        appState.room = { ...(appState.room || {}), ...msg.room };
+        renderFriendRoomBanner();
+        renderStatusBanner();
+      }
+    } catch (_) {}
+  };
+
+  ws.onclose = () => {
+    if (roomWsPingTimer) {
+      clearInterval(roomWsPingTimer);
+      roomWsPingTimer = null;
+    }
+    if (roomWsClosingIntentionally) return;
+    setConnectionBanner(true, "Connection lost — reconnecting to room...");
+    const wait = roomWsBackoffMs;
+    roomWsBackoffMs = Math.min(8000, roomWsBackoffMs * 2);
+    roomWsReconnectTimer = setTimeout(() => {
+      connectRoomWebSocket();
+    }, wait);
+  };
+}
+
+function applyOnlineModeUi(cfg) {
+  const friendBtn = document.getElementById("createFriendRoomBtn");
+  if (friendBtn) friendBtn.style.display = multiRoomEnabled ? "inline-flex" : "none";
+
+  const impBtn = document.getElementById("openImportModalBtn");
+  const eloBtn = document.getElementById("openLeaderboardBtn");
+  if (publicMode) {
+    if (impBtn) impBtn.style.display = "none";
+    if (eloBtn) {
+      eloBtn.style.display = "none";
+      const grp = eloBtn.closest(".header-group");
+      if (grp) {
+        grp.style.display = "none";
+        if (grp.nextElementSibling && grp.nextElementSibling.classList.contains("header-divider")) {
+          grp.nextElementSibling.style.display = "none";
+        }
+      }
+    }
+  }
+
+  const maxSims = (cfg && cfg.max_sims) ? cfg.max_sims : 256;
+  const p1S = document.getElementById("p1SimsInput");
+  const p2S = document.getElementById("p2SimsInput");
+  if (publicMode && p1S) p1S.max = String(maxSims);
+  if (publicMode && p2S) p2S.max = String(maxSims);
+}
+
+async function joinOrCreateSoloRoom(savedName) {
+  const sStore = typeof sessionStorage !== "undefined" ? sessionStorage : null;
+  const savedRoom = safeStorageGet(sStore, "traversal_solo_room_id");
+  const savedTok = safeStorageGet(sStore, "traversal_solo_token");
+  if (savedRoom && savedTok) {
+    try {
+      const res = await fetch(`/api/rooms/${savedRoom}/state`, {
+        headers: { "X-Client-Token": savedTok },
+      });
+      if (res.ok) {
+        activeRoomId = savedRoom;
+        roomClientToken = savedTok;
+        appState = await res.json();
+        return;
+      }
+    } catch (_) {}
+  }
+  const created = await apiPost("/api/rooms", {
+    mode: "solo",
+    terrain_mode: document.getElementById("terrainSelect") ? document.getElementById("terrainSelect").value : "random",
+    player_name: savedName || "Player",
+  });
+  activeRoomId = created.room_id;
+  roomClientToken = created.client_token;
+  appState = created.state;
+  safeStorageSet(sStore, "traversal_solo_room_id", activeRoomId);
+  safeStorageSet(sStore, "traversal_solo_token", roomClientToken);
+}
+
+async function joinFriendRoom(roomCode, savedName) {
+  const lStore = typeof localStorage !== "undefined" ? localStorage : null;
+  const sStore = typeof sessionStorage !== "undefined" ? sessionStorage : null;
+  const tokKey = `traversal_room_tok_${roomCode}`;
+  const existingTok = safeStorageGet(sStore, tokKey) || safeStorageGet(lStore, tokKey);
+  const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}/join`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_token: existingTok || null,
+      player_name: savedName || null,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Room not found or expired" }));
+    throw new Error(err.detail || err.error || "Failed to join room");
+  }
+  const joined = await res.json();
+  activeRoomId = joined.room_id;
+  roomClientToken = joined.client_token;
+  appState = joined.state;
+  safeStorageSet(sStore, tokKey, roomClientToken);
+  safeStorageSet(lStore, tokKey, roomClientToken);
+  if (joined.seat === 1) {
+    setViewpoint(4, false);
+  }
+}
+
 async function fetchInitialState() {
-  const savedName = localStorage.getItem("traversal_player_name");
+  const lStore = typeof localStorage !== "undefined" ? localStorage : null;
+  const savedName = safeStorageGet(lStore, "traversal_player_name");
+  let configData = null;
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      const cfgRes = await fetch("/api/config", { cache: "no-store" });
+      if (cfgRes.status === 404) {
+        configData = null;
+        setConnectionBanner(false);
+        break;
+      }
+      if (cfgRes.ok) {
+        configData = await cfgRes.json();
+        setConnectionBanner(false);
+        break;
+      }
+      throw new Error(`HTTP ${cfgRes.status}`);
+    } catch (_) {
+      setConnectionBanner(
+        true,
+        attempt === 0
+          ? "Connecting to Traversal server (free tier may take ~15s to wake)..."
+          : `Waking Traversal server (attempt ${attempt + 1}/6)...`
+      );
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+
+  if (configData && configData.multi_room) {
+    multiRoomEnabled = true;
+    publicMode = Boolean(configData.public_mode);
+    applyOnlineModeUi(configData);
+
+    const urlRoom = new URLSearchParams(window.location.search).get("room");
+    if (urlRoom) {
+      try {
+        await joinFriendRoom(urlRoom.trim().toLowerCase(), savedName);
+      } catch (err) {
+        setConnectionBanner(true, `Room "${urlRoom}" expired or not found — starting a Solo match.`);
+        updateRoomUrlParam(null);
+        await joinOrCreateSoloRoom(savedName);
+        setTimeout(() => setConnectionBanner(false), 3500);
+      }
+    } else {
+      await joinOrCreateSoloRoom(savedName);
+    }
+
+    lastObservedPly = appState ? appState.ply_count : 0;
+    populateAgentDropdowns();
+    syncControlsFromState();
+    syncCameraUi();
+    autoSelectDefaultPiece();
+    renderAll();
+    connectRoomWebSocket();
+    scheduleAiIfNeeded();
+    if (!publicMode) {
+      initEloSystem();
+      initImportSystem();
+    }
+    return;
+  }
+
+  // Classic single-session visualizer.py fallback
+  multiRoomEnabled = false;
+  publicMode = false;
+  applyOnlineModeUi(null);
   if (savedName) {
     try {
       await apiPost("/api/elo/player_name", { name: savedName });
@@ -301,8 +685,10 @@ async function fetchInitialState() {
   }
   const res = await fetch("/api/state");
   appState = await res.json();
+  lastObservedPly = appState.ply_count;
   populateAgentDropdowns();
   syncControlsFromState();
+  syncCameraUi();
   autoSelectDefaultPiece();
   renderAll();
   scheduleAiIfNeeded();
@@ -316,15 +702,16 @@ function setBusy(flag) {
   if (flag) sp.classList.add("visible");
   else sp.classList.remove("visible");
   document.getElementById("newGameBtn").disabled = flag;
-  document.getElementById("analyzeBtn").disabled = flag || (appState && appState.done);
-  document.getElementById("stepAiBtn").disabled = flag || (appState && appState.done);
+  const isFriendLive = Boolean(appState && appState.room && appState.room.mode === "friend" && !appState.done);
+  document.getElementById("analyzeBtn").disabled = flag || isFriendLive || (appState && appState.done);
+  document.getElementById("stepAiBtn").disabled = flag || isFriendLive || (appState && appState.done);
 }
 
 // ---------------------------------------------------------------------------
 // Tactile Chess Sound Effects (Web Audio API)
 // ---------------------------------------------------------------------------
 let audioCtx = null;
-let soundEnabled = localStorage.getItem("traversal_sound_enabled") !== "0";
+let soundEnabled = safeStorageGet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_sound_enabled") !== "0";
 
 function getAudioContext() {
   if (!audioCtx) {
@@ -594,12 +981,22 @@ function autoSelectDefaultPiece() {
 // ---------------------------------------------------------------------------
 // Auto-Play & AI Turn Triggering
 // ---------------------------------------------------------------------------
+function isFriendMode() {
+  return Boolean(appState && appState.room && appState.room.mode === "friend");
+}
+
+function canLocalUserActInRoom() {
+  if (!appState || appState.done) return false;
+  if (!isFriendMode()) return true;
+  return appState.room.seat === appState.current_player;
+}
+
 function scheduleAiIfNeeded() {
   if (autoPlayTimer) {
     clearTimeout(autoPlayTimer);
     autoPlayTimer = null;
   }
-  if (!appState || appState.done || isBusy) {
+  if (!appState || appState.done || isBusy || isFriendMode()) {
     if (appState && appState.done && autoPlayActive) {
       toggleAutoPlay(false);
     }
@@ -666,13 +1063,12 @@ function toggleAutoPlay(forceState) {
 }
 
 async function triggerAiMove() {
-  if (isBusy || !appState || appState.done) return;
+  if (isBusy || !appState || appState.done || isFriendMode()) return;
   try {
     setBusy(true);
     renderStatusBanner();
-    appState = await apiPost("/api/ai_move", {});
-    playChessMoveSound(appState.last_move);
-    autoSelectDefaultPiece();
+    const nextState = await apiPost("/api/ai_move", {});
+    applyIncomingRoomState(nextState);
   } catch (err) {
     console.error(err);
   } finally {
@@ -683,12 +1079,11 @@ async function triggerAiMove() {
 }
 
 async function executeHumanAction(action) {
-  if (isBusy || !appState || appState.done) return;
+  if (isBusy || !appState || appState.done || !canLocalUserActInRoom()) return;
   try {
     setBusy(true);
-    appState = await apiPost("/api/move", { action });
-    playChessMoveSound(appState.last_move);
-    autoSelectDefaultPiece();
+    const nextState = await apiPost("/api/move", { action });
+    applyIncomingRoomState(nextState);
   } catch (err) {
     alert(err.message);
   } finally {
@@ -701,8 +1096,80 @@ async function executeHumanAction(action) {
 // ---------------------------------------------------------------------------
 // UI Panels Rendering
 // ---------------------------------------------------------------------------
+function renderFriendRoomBanner() {
+  const banner = document.getElementById("friendRoomBanner");
+  const codeEl = document.getElementById("friendRoomCode");
+  const roleEl = document.getElementById("friendRoleBadge");
+  const presEl = document.getElementById("friendPresenceBadge");
+  const swapSeatsBtn = document.getElementById("friendSwapSeatsBtn");
+  const p1Sel = document.getElementById("p1AgentSelect");
+  const p2Sel = document.getElementById("p2AgentSelect");
+  const p1Sims = document.getElementById("p1SimsInput");
+  const p2Sims = document.getElementById("p2SimsInput");
+  const swapSidesBtn = document.getElementById("swapSidesBtn");
+  const newGameBtn = document.getElementById("newGameBtn");
+  const analyzeBtn = document.getElementById("analyzeBtn");
+  const simBtn = document.getElementById("toggleSimulationBtn");
+  const analViewBtn = document.getElementById("viewModeAnalyticsBtn");
+
+  if (!appState || !isFriendMode()) {
+    if (banner) banner.style.display = "none";
+    [p1Sel, p2Sel, p1Sims, p2Sims, swapSidesBtn].forEach((el) => {
+      if (el) el.disabled = false;
+    });
+    if (simBtn) simBtn.disabled = false;
+    if (analViewBtn) analViewBtn.disabled = false;
+    if (analyzeBtn) analyzeBtn.disabled = isBusy || Boolean(appState && appState.done);
+    return;
+  }
+
+  const r = appState.room;
+  if (banner) banner.style.display = "flex";
+  if (codeEl) codeEl.textContent = r.room_id;
+
+  if (roleEl) {
+    if (r.seat === 0) {
+      roleEl.textContent = "You: Player 1 (Blue)";
+      roleEl.style.color = "var(--p1-color)";
+    } else if (r.seat === 1) {
+      roleEl.textContent = "You: Player 2 (Red)";
+      roleEl.style.color = "var(--p2-color)";
+    } else {
+      roleEl.textContent = "Spectator (View Only)";
+      roleEl.style.color = "var(--text-muted)";
+    }
+  }
+
+  if (presEl) {
+    const specSuffix = r.spectators > 0 ? ` · ${r.spectators} watching` : "";
+    if (r.seat === 0) {
+      if (r.p2_connected) presEl.textContent = `Opponent connected (${r.p2_name})${specSuffix}`;
+      else if (r.p2_claimed) presEl.textContent = `Opponent reconnecting...${specSuffix}`;
+      else presEl.textContent = `Share invite link for friend to join${specSuffix}`;
+    } else if (r.seat === 1) {
+      if (r.p1_connected) presEl.textContent = `Host connected (${r.p1_name})${specSuffix}`;
+      else presEl.textContent = `Host reconnecting...${specSuffix}`;
+    } else {
+      presEl.textContent = `P1 ${r.p1_connected ? "online" : "offline"} · P2 ${r.p2_connected ? "online" : "offline"}${specSuffix}`;
+    }
+  }
+
+  const isPlayer = r.seat === 0 || r.seat === 1;
+  if (swapSeatsBtn) swapSeatsBtn.disabled = !isPlayer || isBusy;
+  if (newGameBtn) newGameBtn.disabled = !isPlayer || isBusy;
+  [p1Sel, p2Sel, p1Sims, p2Sims, swapSidesBtn].forEach((el) => {
+    if (el) el.disabled = true;
+  });
+
+  const lockPostGameTools = !appState.done;
+  if (analyzeBtn) analyzeBtn.disabled = isBusy || appState.done || lockPostGameTools;
+  if (simBtn) simBtn.disabled = lockPostGameTools;
+  if (analViewBtn) analViewBtn.disabled = lockPostGameTools;
+}
+
 function renderAll() {
   if (!appState) return;
+  renderFriendRoomBanner();
   renderStatusBanner();
   renderSimulationBanner();
   renderPlayerCards();
@@ -710,8 +1177,9 @@ function renderAll() {
   renderHoverInspector();
   renderAnalysisPanel();
   renderMoveLog();
+  updateHighContrastUi();
   drawBoard();
-  if (analyticsActive && isAnalyticsStale() && !analyticsLoading) {
+  if (analyticsActive && isAnalyticsStale() && !analyticsLoading && (!isFriendMode() || appState.done)) {
     fetchAnalytics();
   }
 }
@@ -799,7 +1267,16 @@ function renderStatusBanner() {
   const agent = p === 0 ? appState.settings.p1_agent : appState.settings.p2_agent;
   const isSim = appState.simulation_mode && appState.simulation_mode.active;
   dot.style.background = p === 0 ? "var(--p1-color)" : "var(--p2-color)";
-  if (isBusy) {
+  if (isFriendMode()) {
+    const r = appState.room;
+    if (r.seat === p) {
+      txt.innerHTML = `<strong style="color:${p === 0 ? "var(--p1-color)" : "var(--p2-color)"};">Your Turn (Player ${p + 1})</strong> — Select a piece and move`;
+    } else if (r.seat === 0 || r.seat === 1) {
+      txt.textContent = `Waiting for opponent (Player ${p + 1}'s turn)...`;
+    } else {
+      txt.textContent = `Spectating — Player ${p + 1}'s turn`;
+    }
+  } else if (isBusy) {
     txt.textContent = `Player ${p + 1} (${agent}) thinking...`;
   } else if (isSim && agent !== "human") {
     txt.innerHTML = `Player ${p + 1} (${escapeHtml(agent)}) — <strong style="color:var(--sim-accent);">Simulation: play move or click Step AI</strong>`;
@@ -1266,34 +1743,745 @@ function renderMoveLog() {
 }
 
 // ---------------------------------------------------------------------------
-// 8 Viewpoints & Camera State (4 Sides Perspective + 4 Corners Isometric)
+// Continuous 3D Camera Controller, Animation & Mode Management
 // ---------------------------------------------------------------------------
-function getDefaultZoom(idx = viewpointIndex) {
-  const isCorner = idx % 2 === 1;
-  return isCorner ? 1.4 : 1.1;
+const LIGHT_DIR_XY = { x: -0.96, y: 0.28 };
+const _hexRgbCache = new Map();
+
+function clamp(val, min, max) {
+  return Math.max(min, Math.min(max, val));
 }
 
-function setViewpoint(idx) {
-  viewpointIndex = ((idx % 8) + 8) % 8;
-  flipBoard = viewpointIndex === 3 || viewpointIndex === 4 || viewpointIndex === 5;
-  const sel = document.getElementById("viewpointSelect");
-  if (sel) sel.value = String(viewpointIndex);
-  document.querySelectorAll(".compass-btn").forEach((btn) => {
-    btn.classList.toggle("active-toggle", parseInt(btn.dataset.vp, 10) === viewpointIndex);
+function normalizeYaw(deg) {
+  return ((deg % 360) + 360) % 360;
+}
+
+function hexToRgb(hex) {
+  if (_hexRgbCache.has(hex)) return _hexRgbCache.get(hex);
+  const clean = String(hex || "").trim();
+  let rgb = null;
+  if (/^#[0-9a-fA-F]{6}$/.test(clean)) {
+    rgb = [
+      parseInt(clean.slice(1, 3), 16),
+      parseInt(clean.slice(3, 5), 16),
+      parseInt(clean.slice(5, 7), 16),
+    ];
+  } else if (/^#[0-9a-fA-F]{3}$/.test(clean)) {
+    rgb = [
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+      parseInt(clean[3] + clean[3], 16),
+    ];
+  }
+  _hexRgbCache.set(hex, rgb);
+  return rgb;
+}
+
+function lerpHexColor(hexA, hexB, t) {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  if (!a || !b) return t >= 0.5 ? hexB : hexA;
+  const k = clamp(t, 0, 1);
+  const r = Math.round(a[0] + (b[0] - a[0]) * k);
+  const g = Math.round(a[1] + (b[1] - a[1]) * k);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * k);
+  return `rgb(${r},${g},${bl})`;
+}
+
+let drawRafId = null;
+function scheduleDraw() {
+  if (drawRafId !== null) return;
+  drawRafId = requestAnimationFrame(() => {
+    drawRafId = null;
+    drawBoard();
   });
-  const flipBtn = document.getElementById("flipBoardBtn");
-  if (flipBtn) flipBtn.classList.toggle("active-toggle", flipBoard);
+}
 
-  zoomLevel = getDefaultZoom(viewpointIndex);
-  panOffsetX = 0;
-  panOffsetY = 0;
-  updateZoomIndicator();
+let cameraAnimRaf = null;
+function cancelCameraAnimation() {
+  if (cameraAnimRaf !== null) {
+    cancelAnimationFrame(cameraAnimRaf);
+    cameraAnimRaf = null;
+  }
+}
 
+function updateAutoOrbitButtonUi() {
+  const btn = document.getElementById("autoOrbitBtn");
+  if (!btn) return;
+  btn.classList.toggle("active-toggle", autoOrbitActive);
+  btn.setAttribute("aria-pressed", autoOrbitActive ? "true" : "false");
+  btn.title = autoOrbitActive
+    ? "Stop anti-clockwise board orbit [O]"
+    : "Slowly orbit anti-clockwise around the board [O]";
+}
+
+function stopAutoOrbit() {
+  if (autoOrbitRaf !== null) {
+    cancelAnimationFrame(autoOrbitRaf);
+    autoOrbitRaf = null;
+  }
+  if (autoOrbitActive) {
+    autoOrbitActive = false;
+    updateAutoOrbitButtonUi();
+  }
+}
+
+function setAutoOrbit(active) {
+  const shouldRun = Boolean(active);
+  if (!shouldRun) {
+    stopAutoOrbit();
+    return;
+  }
+  if (autoOrbitActive) return;
+
+  stopContinuousRotate();
+  cancelCameraAnimation();
+  autoOrbitActive = true;
+  updateAutoOrbitButtonUi();
+
+  let lastOrbitTime = null;
+  let winStartTime = null;
+  let winFrames = 0;
+  let smoothedDt = 1 / 60;
+
+  function orbitStep(now) {
+    if (!autoOrbitActive) {
+      autoOrbitRaf = null;
+      return;
+    }
+    if (lastOrbitTime === null) {
+      lastOrbitTime = now;
+      winStartTime = now;
+      winFrames = 0;
+      autoOrbitRaf = requestAnimationFrame(orbitStep);
+      return;
+    }
+
+    const rawDt = (now - lastOrbitTime) / 1000;
+    lastOrbitTime = now;
+
+    if (rawDt > 0.15 || rawDt < 0) {
+      winStartTime = now;
+      winFrames = 0;
+    } else {
+      winFrames += 1;
+      const winElapsed = (now - winStartTime) / 1000;
+      if (winElapsed >= 0.25 && winFrames >= 4) {
+        const measuredDt = clamp(winElapsed / winFrames, 1 / 240, 1 / 15);
+        smoothedDt = smoothedDt * 0.85 + measuredDt * 0.15;
+        winStartTime = now;
+        winFrames = 0;
+      } else if (rawDt > 0.004 && winFrames <= 10) {
+        const instDt = clamp(rawDt, 1 / 240, 1 / 15);
+        smoothedDt = smoothedDt * 0.8 + instDt * 0.2;
+      }
+    }
+
+    cameraYaw = normalizeYaw(cameraYaw - AUTO_ORBIT_DEG_PER_SEC * smoothedDt);
+    if (viewMode === "2d") yawChangedIn2D = true;
+    else last3DYaw = cameraYaw;
+    syncCameraUi();
+    drawBoard();
+    autoOrbitRaf = requestAnimationFrame(orbitStep);
+  }
+  autoOrbitRaf = requestAnimationFrame(orbitStep);
+}
+
+function toggleAutoOrbit() {
+  setAutoOrbit(!autoOrbitActive);
+}
+
+// ---------------------------------------------------------------------------
+// Live FPS Monitor (Excluded from Recorded Video)
+// ---------------------------------------------------------------------------
+function updateFpsReadout() {
+  const badge = document.getElementById("fpsOverlayBadge");
+  const textEl = document.getElementById("fpsOverlayText") || badge;
+  if (!showFpsCounter) {
+    if (typeof document !== "undefined" && document.title !== DEFAULT_DOC_TITLE) {
+      document.title = DEFAULT_DOC_TITLE;
+    }
+    return;
+  }
+
+  const now = performance.now();
+  const cutoff = now - 1000;
+  while (fpsFrameTimestamps.length > 0 && fpsFrameTimestamps[0] < cutoff) {
+    fpsFrameTimestamps.shift();
+  }
+
+  let label = "0 FPS (idle)";
+  let stateClass = "";
+  if (!fpsHasRenderSample || now - fpsLastRecordedTime > 600) {
+    label = fpsHasRenderSample ? `0 FPS · ${fpsRenderMsEma.toFixed(1)} ms (idle)` : "0 FPS (idle)";
+  } else if (fpsFrameTimestamps.length >= 2) {
+    const span = Math.max(1, fpsFrameTimestamps[fpsFrameTimestamps.length - 1] - fpsFrameTimestamps[0]);
+    const fps = Math.round(((fpsFrameTimestamps.length - 1) * 1000) / span);
+    label = `${fps} FPS · ${fpsRenderMsEma.toFixed(1)} ms`;
+    stateClass = fps >= 25 ? "fps-good" : fps >= 15 ? "fps-mid" : "fps-low";
+  } else {
+    label = `1 FPS · ${fpsRenderMsEma.toFixed(1)} ms`;
+    stateClass = "fps-low";
+  }
+
+  if (badge) {
+    badge.classList.remove("fps-good", "fps-mid", "fps-low");
+    if (stateClass) badge.classList.add(stateClass);
+  }
+
+  if (isRecordingVideo) {
+    if (typeof document !== "undefined") {
+      document.title = `[${label}] ${DEFAULT_DOC_TITLE}`;
+    }
+  } else {
+    if (typeof document !== "undefined" && document.title !== DEFAULT_DOC_TITLE) {
+      document.title = DEFAULT_DOC_TITLE;
+    }
+    if (textEl && textEl.textContent !== label) {
+      textEl.textContent = label;
+    }
+  }
+}
+
+function setFpsCounterVisible(visible) {
+  showFpsCounter = Boolean(visible);
+  safeStorageSet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_show_fps", showFpsCounter ? "1" : "0");
+  const btn = document.getElementById("toggleFpsBtn");
+  if (btn) {
+    btn.classList.toggle("active-toggle", showFpsCounter);
+    btn.setAttribute("aria-pressed", showFpsCounter ? "true" : "false");
+  }
+  const badge = document.getElementById("fpsOverlayBadge");
+  const textEl = document.getElementById("fpsOverlayText") || badge;
+  if (badge) {
+    badge.classList.toggle("visible", showFpsCounter);
+  }
+  if (fpsUpdateTimerId !== null) {
+    clearInterval(fpsUpdateTimerId);
+    fpsUpdateTimerId = null;
+  }
+  if (showFpsCounter) {
+    updateFpsReadout();
+    fpsUpdateTimerId = setInterval(updateFpsReadout, 250);
+  } else {
+    fpsFrameTimestamps = [];
+    fpsRenderMsEma = 0;
+    fpsHasRenderSample = false;
+    fpsLastRecordedTime = 0;
+    if (badge) badge.classList.remove("fps-good", "fps-mid", "fps-low");
+    if (textEl) textEl.textContent = "0 FPS (idle)";
+    if (typeof document !== "undefined" && document.title !== DEFAULT_DOC_TITLE) {
+      document.title = DEFAULT_DOC_TITLE;
+    }
+  }
+}
+
+function toggleFpsCounter() {
+  setFpsCounterVisible(!showFpsCounter);
+}
+
+// ---------------------------------------------------------------------------
+// 30fps Full-Window & Fallback Board Video Recorder
+// ---------------------------------------------------------------------------
+function pickRecordingFormat() {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return { mimeType: "", ext: "webm" };
+  }
+  const candidates = [
+    { mimeType: "video/mp4;codecs=avc1.640028", ext: "mp4" },
+    { mimeType: "video/mp4;codecs=avc1.4d4028", ext: "mp4" },
+    { mimeType: "video/webm;codecs=vp9", ext: "webm" },
+    { mimeType: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
+    { mimeType: "video/mp4", ext: "mp4" },
+    { mimeType: "video/webm;codecs=vp8", ext: "webm" },
+    { mimeType: "video/webm", ext: "webm" },
+  ];
+  for (const cand of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(cand.mimeType)) return cand;
+    } catch (_) {}
+  }
+  return { mimeType: "", ext: "webm" };
+}
+
+function formatRecordDuration(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function updateRecordButtonUi() {
+  const btn = document.getElementById("recordVideoBtn");
+  if (!btn) return;
+  btn.classList.toggle("recording", isRecordingVideo);
+  btn.setAttribute("aria-pressed", isRecordingVideo ? "true" : "false");
+  const lbl = btn.querySelector(".btn-label");
+  if (isRecordingVideo) {
+    const elapsed = formatRecordDuration(performance.now() - recordStartTime);
+    if (lbl) lbl.textContent = `Stop ${elapsed}`;
+    btn.title = "Stop recording and download video [C]";
+  } else {
+    if (lbl) lbl.textContent = "Record";
+    btn.title = "Record 30fps video of the full game window [C]";
+  }
+}
+
+function cleanupVideoRecordingState() {
+  if (recordKeepAliveRaf !== null) {
+    cancelAnimationFrame(recordKeepAliveRaf);
+    recordKeepAliveRaf = null;
+  }
+  if (recordTimerId !== null) {
+    clearInterval(recordTimerId);
+    recordTimerId = null;
+  }
+  if (recordStream) {
+    try {
+      recordStream.getTracks().forEach((t) => t.stop());
+    } catch (_) {}
+  }
+  const wasCanvasMode = recordingSourceMode === "canvas";
+  isRecordingVideo = false;
+  isStartingRecording = false;
+  recordingSourceMode = null;
+  mediaRecorder = null;
+  recordStream = null;
+  recordedChunks = [];
+  recordTargetW = 0;
+  recordTargetH = 0;
+  recordLogicalW = 0;
+  recordLogicalH = 0;
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.remove("is-recording-video");
+  }
+  updateRecordButtonUi();
+  if (typeof document !== "undefined" && document.title !== DEFAULT_DOC_TITLE) {
+    document.title = DEFAULT_DOC_TITLE;
+  }
+  if (showFpsCounter) {
+    updateFpsReadout();
+  }
+  if (wasCanvasMode) {
+    invalidateCanvasSize();
+    scheduleDraw();
+  }
+}
+
+function beginMediaRecorderSession(stream, filenamePrefix) {
+  const fmt = pickRecordingFormat();
+  recordSelectedExt = fmt.ext;
+  recordedChunks = [];
+
+  try {
+    const opts = { videoBitsPerSecond: RECORD_BITRATE_BPS };
+    if (fmt.mimeType) opts.mimeType = fmt.mimeType;
+    mediaRecorder = new MediaRecorder(stream, opts);
+  } catch (_) {
+    try {
+      mediaRecorder = fmt.mimeType
+        ? new MediaRecorder(stream, { mimeType: fmt.mimeType })
+        : new MediaRecorder(stream);
+    } catch (err2) {
+      cleanupVideoRecordingState();
+      alert("Failed to initialize video recorder: " + (err2 && err2.message ? err2.message : err2));
+      return false;
+    }
+  }
+
+  mediaRecorder.ondataavailable = (e) => {
+    if (e.data && e.data.size > 0) {
+      recordedChunks.push(e.data);
+    }
+  };
+
+  mediaRecorder.onstop = () => {
+    const activeExt = recordSelectedExt || "webm";
+    const mime =
+      (mediaRecorder && mediaRecorder.mimeType) ||
+      fmt.mimeType ||
+      (activeExt === "mp4" ? "video/mp4" : "video/webm");
+    const chunks = recordedChunks.slice();
+    cleanupVideoRecordingState();
+    if (chunks.length > 0) {
+      const blob = new Blob(chunks, { type: mime });
+      const url = URL.createObjectURL(blob);
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${filenamePrefix}-${stamp}.${activeExt}`;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+  };
+
+  mediaRecorder.onerror = (ev) => {
+    console.error("MediaRecorder error:", ev);
+    cleanupVideoRecordingState();
+    alert("Video recording encountered an error and stopped.");
+  };
+
+  recordStartTime = performance.now();
+  try {
+    mediaRecorder.start(250);
+  } catch (err) {
+    cleanupVideoRecordingState();
+    alert("Failed to start video recording: " + (err && err.message ? err.message : err));
+    return false;
+  }
+
+  updateRecordButtonUi();
+  recordTimerId = setInterval(updateRecordButtonUi, 250);
+  return true;
+}
+
+function startCanvasOnlyRecording() {
+  if (typeof canvas.captureStream !== "function") {
+    alert("Video recording is not supported in this browser.");
+    return;
+  }
+
+  invalidateCanvasSize();
+  const { W, H } = measureCanvasLogicalSize();
+  if (!W || !H) return;
+
+  const maxScale = Math.min(RECORD_MAX_DIM / Math.max(W, 1), RECORD_MAX_DIM / Math.max(H, 1));
+  const recScale = clamp(Math.max(window.devicePixelRatio || 1, 2), 1, Math.max(1, maxScale));
+  recordTargetW = Math.max(2, Math.round(W * recScale) & ~1);
+  recordTargetH = Math.max(2, Math.round(H * recScale) & ~1);
+  recordLogicalW = W;
+  recordLogicalH = H;
+
+  canvas.width = recordTargetW;
+  canvas.height = recordTargetH;
+  recordingSourceMode = "canvas";
+  isRecordingVideo = true;
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.add("is-recording-video");
+  }
   drawBoard();
+
+  try {
+    recordStream = canvas.captureStream(RECORD_FPS);
+  } catch (err) {
+    cleanupVideoRecordingState();
+    alert("Failed to capture board canvas stream: " + (err && err.message ? err.message : err));
+    return;
+  }
+
+  if (!beginMediaRecorderSession(recordStream, "traversal-board")) {
+    return;
+  }
+
+  const keepAlive = (now) => {
+    if (!isRecordingVideo) {
+      recordKeepAliveRaf = null;
+      return;
+    }
+    if (now - lastBoardDrawTime >= RECORD_FRAME_MS - 3) {
+      drawBoard();
+    }
+    recordKeepAliveRaf = requestAnimationFrame(keepAlive);
+  };
+  recordKeepAliveRaf = requestAnimationFrame(keepAlive);
+}
+
+async function startVideoRecording() {
+  if (isRecordingVideo || isStartingRecording) return;
+  if (typeof MediaRecorder === "undefined") {
+    alert("Video recording is not supported in this browser.");
+    return;
+  }
+
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function") {
+    startCanvasOnlyRecording();
+    return;
+  }
+
+  isStartingRecording = true;
+  let stream = null;
+  try {
+    const dprCap = Math.min(window.devicePixelRatio || 1, 2);
+    const idealW = Math.min(3840, Math.max(640, Math.round(window.innerWidth * dprCap) & ~1));
+    const idealH = Math.min(2160, Math.max(480, Math.round(window.innerHeight * dprCap) & ~1));
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: {
+        frameRate: { ideal: RECORD_FPS, max: RECORD_FPS },
+        width: { ideal: idealW },
+        height: { ideal: idealH },
+      },
+      audio: false,
+      preferCurrentTab: true,
+      selfBrowserSurface: "include",
+      surfaceSwitching: "exclude",
+      monitorTypeSurfaces: "exclude",
+      systemAudio: "exclude",
+    });
+  } catch (err) {
+    isStartingRecording = false;
+    if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) {
+      return;
+    }
+    if (typeof canvas.captureStream === "function") {
+      startCanvasOnlyRecording();
+      return;
+    }
+    alert("Failed to capture game window: " + (err && err.message ? err.message : err));
+    return;
+  }
+
+  isStartingRecording = false;
+  if (!stream) return;
+
+  const videoTracks = stream.getVideoTracks ? stream.getVideoTracks() : [];
+  const videoTrack = videoTracks[0] || null;
+  if (!videoTrack || videoTrack.readyState === "ended") {
+    try {
+      stream.getTracks().forEach((t) => t.stop());
+    } catch (_) {}
+    return;
+  }
+  try {
+    if ("contentHint" in videoTrack) {
+      videoTrack.contentHint = "detail";
+    }
+  } catch (_) {}
+
+  recordingSourceMode = "window";
+  recordStream = stream;
+  isRecordingVideo = true;
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.add("is-recording-video");
+  }
+  updateRecordButtonUi();
+  if (showFpsCounter) {
+    updateFpsReadout();
+  }
+
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+  if (!isRecordingVideo || videoTrack.readyState === "ended") {
+    cleanupVideoRecordingState();
+    return;
+  }
+
+  videoTrack.addEventListener("ended", () => {
+    if (isRecordingVideo) stopVideoRecording();
+  });
+
+  beginMediaRecorderSession(stream, "traversal-window");
+}
+
+function stopVideoRecording() {
+  if (recordKeepAliveRaf !== null) {
+    cancelAnimationFrame(recordKeepAliveRaf);
+    recordKeepAliveRaf = null;
+  }
+  if (recordTimerId !== null) {
+    clearInterval(recordTimerId);
+    recordTimerId = null;
+  }
+  if (mediaRecorder && mediaRecorder.state !== "inactive") {
+    try {
+      mediaRecorder.stop();
+    } catch (_) {
+      cleanupVideoRecordingState();
+    }
+  } else {
+    cleanupVideoRecordingState();
+  }
+}
+
+function toggleVideoRecording() {
+  if (isStartingRecording) return;
+  if (isRecordingVideo) {
+    stopVideoRecording();
+  } else {
+    startVideoRecording();
+  }
+}
+
+window.addEventListener("beforeunload", () => {
+  if (isRecordingVideo) {
+    cleanupVideoRecordingState();
+  }
+});
+
+const _lastCamUi = {
+  vpIdx: -1,
+  compassMask: -1,
+  flipBoard: null,
+  viewMode: null,
+  pitchRounded: null,
+  yawRounded: null,
+  zoomPct: null,
+};
+
+function syncCameraUi() {
+  cameraYaw = normalizeYaw(cameraYaw);
+  cameraPitch = clamp(cameraPitch, MIN_PITCH, MAX_PITCH);
+  viewpointIndex = Math.round(cameraYaw / 45) % 8;
+  flipBoard = viewpointIndex === 3 || viewpointIndex === 4 || viewpointIndex === 5;
+  viewMode = cameraPitch >= 88 ? "2d" : "3d";
+
+  if (viewpointIndex !== _lastCamUi.vpIdx) {
+    const sel = document.getElementById("viewpointSelect");
+    if (sel) sel.value = String(viewpointIndex);
+    _lastCamUi.vpIdx = viewpointIndex;
+  }
+
+  let compassMask = 0;
+  for (let vp = 0; vp < 8; vp++) {
+    const diff = Math.min(Math.abs(cameraYaw - vp * 45), 360 - Math.abs(cameraYaw - vp * 45));
+    if (diff < 12) compassMask |= 1 << vp;
+  }
+  if (compassMask !== _lastCamUi.compassMask) {
+    document.querySelectorAll(".compass-btn").forEach((btn) => {
+      const vp = parseInt(btn.dataset.vp, 10);
+      btn.classList.toggle("active-toggle", Boolean(compassMask & (1 << vp)));
+    });
+    _lastCamUi.compassMask = compassMask;
+  }
+
+  if (flipBoard !== _lastCamUi.flipBoard) {
+    const flipBtn = document.getElementById("flipBoardBtn");
+    if (flipBtn) flipBtn.classList.toggle("active-toggle", flipBoard);
+    _lastCamUi.flipBoard = flipBoard;
+  }
+
+  if (viewMode !== _lastCamUi.viewMode) {
+    const v3d = document.getElementById("view3dBtn");
+    const v2d = document.getElementById("view2dBtn");
+    if (v3d) v3d.classList.toggle("active-toggle", viewMode === "3d");
+    if (v2d) v2d.classList.toggle("active-toggle", viewMode === "2d");
+
+    const elevBar = document.getElementById("elevationControlBar");
+    if (elevBar) elevBar.style.display = viewMode === "3d" ? "inline-flex" : "none";
+    _lastCamUi.viewMode = viewMode;
+  }
+
+  const pitchRounded = Math.round(cameraPitch);
+  const yawRounded = Math.round(cameraYaw);
+
+  if (pitchRounded !== _lastCamUi.pitchRounded) {
+    const pitchSlider = document.getElementById("pitchSlider");
+    if (pitchSlider && document.activeElement !== pitchSlider) {
+      pitchSlider.value = String(pitchRounded);
+    }
+  }
+
+  if (yawRounded !== _lastCamUi.yawRounded || pitchRounded !== _lastCamUi.pitchRounded) {
+    const angleBadge = document.getElementById("cameraAngleReadout");
+    if (angleBadge) {
+      angleBadge.textContent = `${yawRounded}° / ${pitchRounded}°`;
+    }
+    _lastCamUi.yawRounded = yawRounded;
+    _lastCamUi.pitchRounded = pitchRounded;
+  }
+
+  updateZoomIndicator();
+}
+
+function animateCameraTo({
+  yaw = cameraYaw,
+  pitch = cameraPitch,
+  zoom = zoomLevel,
+  panX = panOffsetX,
+  panY = panOffsetY,
+  durationMs = 260,
+}) {
+  stopAutoOrbit();
+  cancelCameraAnimation();
+  const startYaw = cameraYaw;
+  const targetYaw = normalizeYaw(yaw);
+  const deltaYaw = ((targetYaw - startYaw + 540) % 360) - 180;
+  const startPitch = cameraPitch;
+  const targetPitch = clamp(pitch, MIN_PITCH, MAX_PITCH);
+  const startZoom = zoomLevel;
+  const targetZoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+  const startPanX = panOffsetX;
+  const startPanY = panOffsetY;
+  const t0 = performance.now();
+
+  function step(now) {
+    const raw = Math.min(1, (now - t0) / Math.max(1, durationMs));
+    const ease = 1 - Math.pow(1 - raw, 3);
+    cameraYaw = normalizeYaw(startYaw + deltaYaw * ease);
+    cameraPitch = startPitch + (targetPitch - startPitch) * ease;
+    zoomLevel = Math.round((startZoom + (targetZoom - startZoom) * ease) * 1000) / 1000;
+    panOffsetX = startPanX + (panX - startPanX) * ease;
+    panOffsetY = startPanY + (panY - startPanY) * ease;
+    syncCameraUi();
+    drawBoard();
+    if (raw < 1) {
+      cameraAnimRaf = requestAnimationFrame(step);
+    } else {
+      cameraYaw = targetYaw;
+      cameraPitch = targetPitch;
+      zoomLevel = Math.round(targetZoom * 100) / 100;
+      panOffsetX = panX;
+      panOffsetY = panY;
+      cameraAnimRaf = null;
+      syncCameraUi();
+      drawBoard();
+    }
+  }
+  cameraAnimRaf = requestAnimationFrame(step);
+}
+
+function getDefaultZoom() {
+  return DEFAULT_ZOOM;
+}
+
+function setViewpoint(idx, animate = true) {
+  const normIdx = ((idx % 8) + 8) % 8;
+  const targetYaw = normIdx * 45;
+  if (viewMode === "2d") yawChangedIn2D = true;
+  else last3DYaw = targetYaw;
+
+  if (animate) {
+    animateCameraTo({ yaw: targetYaw, zoom: DEFAULT_ZOOM, panX: 0, panY: 0 });
+  } else {
+    stopAutoOrbit();
+    cancelCameraAnimation();
+    cameraYaw = targetYaw;
+    zoomLevel = DEFAULT_ZOOM;
+    panOffsetX = 0;
+    panOffsetY = 0;
+    syncCameraUi();
+    drawBoard();
+  }
 }
 
 function rotateView(delta) {
-  setViewpoint(viewpointIndex + delta);
+  const nearestIdx = Math.round(cameraYaw / 45) % 8;
+  setViewpoint(nearestIdx + delta, true);
+}
+
+function setInteractionMode(mode) {
+  interactionMode = mode === "rotate" || mode === "pan" ? mode : "select";
+  const btnMap = {
+    select: document.getElementById("modeSelectBtn"),
+    rotate: document.getElementById("modeRotateBtn"),
+    pan: document.getElementById("modePanBtn"),
+  };
+  for (const [k, btn] of Object.entries(btnMap)) {
+    if (btn) btn.classList.toggle("active-toggle", k === interactionMode);
+  }
+  if (!isDraggingCanvas) {
+    canvas.style.cursor = getIdleCanvasCursor(false);
+  }
+}
+
+function getIdleCanvasCursor(ctrlHeld = false) {
+  if (ctrlHeld || interactionMode === "rotate") return "grab";
+  if (interactionMode === "pan") return "move";
+  return "pointer";
 }
 
 // ---------------------------------------------------------------------------
@@ -1302,8 +2490,70 @@ function rotateView(delta) {
 let cellPolygons = [];
 let finishZones = [];
 
+function isHighContrastActive() {
+  return Boolean(highContrastTerrain && !analyticsActive);
+}
+
+function getActiveElevationPalette() {
+  return isHighContrastActive() ? HIGH_CONTRAST_ELEVATION : getCanvasTheme().elevation;
+}
+
+function updateHighContrastUi() {
+  const btn = document.getElementById("toggleHighContrastBtn");
+  const activeInPlay = isHighContrastActive();
+  if (btn) {
+    btn.classList.toggle("active-toggle", highContrastTerrain);
+    btn.setAttribute("aria-pressed", highContrastTerrain ? "true" : "false");
+    btn.title = highContrastTerrain
+      ? "High Contrast terrain elevation mode: ON [T]"
+      : "Toggle High Contrast terrain elevation mode [T]";
+  }
+
+  const legend = document.getElementById("elevationScaleLegend");
+  if (!legend) return;
+  if (!activeInPlay) {
+    legend.style.display = "none";
+    return;
+  }
+
+  let minH = 0;
+  let maxH = 6;
+  if (appState && appState.terrain) {
+    const stats = getTerrainStats();
+    minH = stats.minH;
+    maxH = Math.max(minH + 6, Math.min(minH + 10, stats.maxH));
+  }
+
+  const parts = ['<span class="elevation-scale-label">Height</span>'];
+  for (let h = minH; h <= maxH; h++) {
+    const rel = Math.max(0, Math.min(HIGH_CONTRAST_ELEVATION.length - 1, h - minH));
+    const col = HIGH_CONTRAST_ELEVATION[rel];
+    const ink = col.darkText ? "#111214" : "#f7f7f5";
+    parts.push(
+      `<span class="elev-chip" style="background-color:${col.top};color:${ink};" title="Height ${h}">${h}</span>`
+    );
+  }
+  legend.innerHTML = parts.join("");
+  legend.style.display = "inline-flex";
+}
+
+function setHighContrastTerrain(enabled) {
+  highContrastTerrain = Boolean(enabled);
+  safeStorageSet(
+    typeof localStorage !== "undefined" ? localStorage : null,
+    "traversal_high_contrast_terrain",
+    highContrastTerrain ? "1" : "0"
+  );
+  updateHighContrastUi();
+  drawBoard();
+}
+
+function toggleHighContrastTerrain() {
+  setHighContrastTerrain(!highContrastTerrain);
+}
+
 function elevationColor(h) {
-  const palette = getCanvasTheme().elevation;
+  const palette = getActiveElevationPalette();
   const idx = Math.max(0, Math.min(palette.length - 1, h));
   return palette[idx];
 }
@@ -1323,27 +2573,36 @@ function pointInPoly(px, py, poly) {
 // ---------------------------------------------------------------------------
 // Zoom and Pan Board State
 // ---------------------------------------------------------------------------
-let zoomLevel = 1.4;
+let zoomLevel = DEFAULT_ZOOM;
 let panOffsetX = 0;
 let panOffsetY = 0;
 const MIN_ZOOM = 0.4;
 const MAX_ZOOM = 3.0;
 
-let isPanning = false;
-let panStartX = 0;
-let panStartY = 0;
-let panInitialOffsetX = 0;
-let panInitialOffsetY = 0;
-let hasDraggedPan = false;
+let isDraggingCanvas = false;
+let dragDeferred = false;
+let dragMode = null;          // "pan" | "rotate"
+let dragTriggerButton = -1;
+let dragStartX = 0;
+let dragStartY = 0;
+let dragLastX = 0;
+let dragLastY = 0;
+let dragDistance = 0;
+let suppressNextClick = false;
+let suppressNextContextMenu = false;
 
 function updateZoomIndicator() {
+  const pct = Math.round(zoomLevel * 100);
+  if (pct === _lastCamUi.zoomPct) return;
   const el = document.getElementById("zoomResetBtn");
   if (el) {
-    el.textContent = `${Math.round(zoomLevel * 100)}%`;
+    el.textContent = `${pct}%`;
+    _lastCamUi.zoomPct = pct;
   }
 }
 
 function setZoom(newZoom, focusX = null, focusY = null) {
+  cancelCameraAnimation();
   const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
   if (Math.abs(clamped - zoomLevel) < 0.001) return;
 
@@ -1361,7 +2620,7 @@ function setZoom(newZoom, focusX = null, focusY = null) {
 
   zoomLevel = Math.round(clamped * 100) / 100;
   updateZoomIndicator();
-  drawBoard();
+  scheduleDraw();
 }
 
 function zoomIn() {
@@ -1373,69 +2632,213 @@ function zoomOut() {
 }
 
 function resetZoomPan() {
-  zoomLevel = getDefaultZoom();
-  panOffsetX = 0;
-  panOffsetY = 0;
-  updateZoomIndicator();
-  drawBoard();
+  last3DYaw = DEFAULT_YAW;
+  last3DPitch = DEFAULT_PITCH;
+  yawChangedIn2D = false;
+  animateCameraTo({
+    yaw: DEFAULT_YAW,
+    pitch: DEFAULT_PITCH,
+    zoom: DEFAULT_ZOOM,
+    panX: 0,
+    panY: 0,
+  });
+}
+
+function invalidateCanvasSize() {
+  cachedCanvasW = 0;
+  cachedCanvasH = 0;
+}
+
+function measureCanvasLogicalSize() {
+  if (cachedCanvasW > 0 && cachedCanvasH > 0) {
+    return { W: cachedCanvasW, H: cachedCanvasH };
+  }
+  const rect = canvas.getBoundingClientRect();
+  cachedCanvasW = rect.width;
+  cachedCanvasH = rect.height;
+  return { W: cachedCanvasW, H: cachedCanvasH };
+}
+
+const _legalArr = new Array(100).fill(null);
+const _forbiddenArr = new Array(100).fill(null);
+const _blockedArr = new Array(100).fill(null);
+const _pieceGrid = new Array(100).fill(null);
+const _pieceOwnerGrid = new Int8Array(100);
+const _sortCells = Array.from({ length: 100 }, (_, i) => ({
+  r: (i / 10) | 0,
+  c: i % 10,
+  sortKey: 0,
+}));
+const _cellPolyPool = Array.from({ length: 100 }, () => ({
+  r: 0,
+  c: 0,
+  poly: [
+    { x: 0, y: 0, persp: 1, depth: 0 },
+    { x: 0, y: 0, persp: 1, depth: 0 },
+    { x: 0, y: 0, persp: 1, depth: 0 },
+    { x: 0, y: 0, persp: 1, depth: 0 },
+  ],
+  topCenter: { x: 0, y: 0, persp: 1, depth: 0 },
+}));
+const _cellCenterByIdx = new Array(100).fill(null);
+const _b00 = { x: 0, y: 0, persp: 1, depth: 0 };
+const _b10 = { x: 0, y: 0, persp: 1, depth: 0 };
+const _b11 = { x: 0, y: 0, persp: 1, depth: 0 };
+const _b01 = { x: 0, y: 0, persp: 1, depth: 0 };
+const _c0 = { x: 0, y: 0, persp: 1, depth: 0 };
+const _c1 = { x: 0, y: 0, persp: 1, depth: 0 };
+
+const _heightSpriteCache = new Map();
+function getHeightDigitSprite(rawH, isDark, highContrast = false) {
+  const key = `${rawH}:${isDark ? 1 : 0}:${highContrast ? 1 : 0}`;
+  let sprite = _heightSpriteCache.get(key);
+  if (sprite) return sprite;
+  const theme = getCanvasTheme();
+  sprite = document.createElement("canvas");
+  sprite.width = 32;
+  sprite.height = 28;
+  const sctx = sprite.getContext("2d");
+  sctx.scale(2, 2);
+  sctx.textAlign = "center";
+  sctx.textBaseline = "middle";
+  if (highContrast) {
+    sctx.font = `700 10.5px ${theme.fontMono}`;
+    sctx.strokeStyle = isDark ? "rgba(255, 255, 255, 0.80)" : "rgba(10, 10, 14, 0.88)";
+    sctx.lineWidth = 2.4;
+    sctx.lineJoin = "round";
+    sctx.strokeText(`${rawH}`, 8, 7);
+    sctx.fillStyle = isDark ? "#101014" : "#ffffff";
+  } else {
+    sctx.fillStyle = isDark ? theme.heightLabelColorDark : theme.heightLabelColor;
+    sctx.font = `600 9.5px ${theme.fontMono}`;
+  }
+  sctx.fillText(`${rawH}`, 8, 7);
+  _heightSpriteCache.set(key, sprite);
+  return sprite;
+}
+
+let _wallColorTable = null;
+let _wallColorTablePalette = null;
+function getWallColors(relH) {
+  const palette = getActiveElevationPalette();
+  if (!_wallColorTable || _wallColorTablePalette !== palette) {
+    const shadeSouth = 0.5 + 0.5 * (-LIGHT_DIR_XY.y);
+    const shadeNorth = 0.5 + 0.5 * LIGHT_DIR_XY.y;
+    const shadeWest = 0.5 + 0.5 * (-LIGHT_DIR_XY.x);
+    const shadeEast = 0.5 + 0.5 * LIGHT_DIR_XY.x;
+    _wallColorTable = palette.map((col) => ({
+      south: lerpHexColor(col.right, col.left, shadeSouth),
+      north: lerpHexColor(col.right, col.left, shadeNorth),
+      west: lerpHexColor(col.right, col.left, shadeWest),
+      east: lerpHexColor(col.right, col.left, shadeEast),
+    }));
+    _wallColorTablePalette = palette;
+  }
+  const idx = Math.max(0, Math.min(_wallColorTable.length - 1, relH));
+  return _wallColorTable[idx];
+}
+
+function fillCellPoly(poly, color, strokeColor = null, lineW = 1.5) {
+  ctx.beginPath();
+  ctx.moveTo(poly[0].x, poly[0].y);
+  for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+  ctx.closePath();
+  if (color) {
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  if (strokeColor) {
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = lineW;
+    ctx.stroke();
+  }
 }
 
 function drawBoard() {
   if (!appState) return;
-  const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width === 0 || rect.height === 0) return;
+  const drawStart = performance.now();
+  lastBoardDrawTime = drawStart;
 
-  canvas.width = rect.width * dpr;
-  canvas.height = rect.height * dpr;
-  ctx.save();
-  ctx.scale(dpr, dpr);
+  let W = 0;
+  let H = 0;
+  let targetW = 0;
+  let targetH = 0;
 
-  const W = rect.width;
-  const H = rect.height;
-  ctx.clearRect(0, 0, W, H);
+  if (isRecordingVideo && recordingSourceMode === "canvas" && recordLogicalW > 0 && recordLogicalH > 0) {
+    W = recordLogicalW;
+    H = recordLogicalH;
+    targetW = recordTargetW;
+    targetH = recordTargetH;
+  } else {
+    const size = measureCanvasLogicalSize();
+    W = size.W;
+    H = size.H;
+    if (W === 0 || H === 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    targetW = Math.max(2, Math.round(W * dpr));
+    targetH = Math.max(2, Math.round(H * dpr));
+  }
+
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  ctx.setTransform(targetW / W, 0, 0, targetH / H, 0, 0);
+
+  const theme = getCanvasTheme();
+  ctx.fillStyle = theme.stageBg || "#121210";
+  ctx.fillRect(0, 0, W, H);
 
   ctx.save();
   ctx.translate(W / 2 + panOffsetX, H / 2 + panOffsetY);
   ctx.scale(zoomLevel, zoomLevel);
   ctx.translate(-W / 2, -H / 2);
 
-  cellPolygons = [];
-  finishZones = [];
+  finishZones.length = 0;
 
-  const legalMap = new Map();
-  const forbiddenMap = new Map();
-  const blockedMap = new Map();
+  _legalArr.fill(null);
+  _forbiddenArr.fill(null);
+  _blockedArr.fill(null);
+  _pieceGrid.fill(null);
+  _pieceOwnerGrid.fill(-1);
+
+  for (let pl = 0; pl < 2; pl++) {
+    const plist = appState.pieces[pl];
+    for (let i = 0; i < plist.length; i++) {
+      const pc = plist[i];
+      if (pc.status === 0 && pc.r >= 0 && pc.r < 10 && pc.c >= 0 && pc.c < 10) {
+        const idx = pc.r * 10 + pc.c;
+        _pieceGrid[idx] = pc;
+        _pieceOwnerGrid[idx] = pl;
+      }
+    }
+  }
+
   let canFinishSelected = false;
   let finishActionSelected = null;
 
   const pInfo = getSelectedPieceInfo();
   if (pInfo) {
-    for (const m of pInfo.legal_moves) {
-      legalMap.set(`${m.r},${m.c}`, m);
+    for (let i = 0; i < pInfo.legal_moves.length; i++) {
+      const m = pInfo.legal_moves[i];
+      _legalArr[m.r * 10 + m.c] = m;
     }
     if (pInfo.forbidden_moves) {
-      for (const f of pInfo.forbidden_moves) {
-        forbiddenMap.set(`${f.r},${f.c}`, f);
+      for (let i = 0; i < pInfo.forbidden_moves.length; i++) {
+        const f = pInfo.forbidden_moves[i];
+        _forbiddenArr[f.r * 10 + f.c] = f;
       }
     }
-    for (const b of pInfo.blocked_attacks) {
-      blockedMap.set(`${b.r},${b.c}`, b);
+    for (let i = 0; i < pInfo.blocked_attacks.length; i++) {
+      const b = pInfo.blocked_attacks[i];
+      _blockedArr[b.r * 10 + b.c] = b;
     }
     canFinishSelected = pInfo.can_finish;
     finishActionSelected = pInfo.finish_action;
   }
 
-  if (viewMode === "2d") {
-    drawBoard2D(W, H, legalMap, blockedMap, forbiddenMap, canFinishSelected, finishActionSelected);
-  } else {
-    const isCorner = viewpointIndex % 2 === 1;
-    if (isCorner) {
-      drawBoard3DCorner(W, H, legalMap, blockedMap, forbiddenMap, canFinishSelected, finishActionSelected);
-    } else {
-      drawBoard3DSide(W, H, legalMap, blockedMap, forbiddenMap, canFinishSelected, finishActionSelected);
-    }
-  }
+  drawBoardContinuous(W, H, pInfo, canFinishSelected, finishActionSelected);
 
   if (showPieceFinishPath && pInfo && pInfo.finish_path) {
     drawFinishPathOverlay(pInfo.finish_path, selectedPlayer);
@@ -1449,438 +2852,404 @@ function drawBoard() {
   }
 
   ctx.restore();
-  ctx.restore();
+
+  if (showFpsCounter) {
+    const drawEnd = performance.now();
+    const renderMs = drawEnd - drawStart;
+    fpsRenderMsEma = fpsHasRenderSample ? fpsRenderMsEma * 0.8 + renderMs * 0.2 : renderMs;
+    fpsHasRenderSample = true;
+    fpsLastRecordedTime = drawEnd;
+    fpsFrameTimestamps.push(drawEnd);
+    if (fpsFrameTimestamps.length > 300) {
+      fpsFrameTimestamps = fpsFrameTimestamps.slice(-180);
+    }
+  }
 }
 
 function getCellCenter(r, c) {
-  const found = cellPolygons.find((item) => item.r === r && item.c === c);
-  return found ? found.topCenter : null;
+  if (r < 0 || r >= 10 || c < 0 || c >= 10) return null;
+  return _cellCenterByIdx[r * 10 + c];
 }
 
 // ---------------------------------------------------------------------------
-// 3D CORNER VIEWS (EXACT 2:1 ISOMETRIC PROJECTION - 4 CLOCKWISE CORNERS)
+// Unified Continuous 3D Camera & Painter's Renderer (All Yaw & Pitch Angles)
 // ---------------------------------------------------------------------------
-function drawBoard3DCorner(W, H, legalMap, blockedMap, forbiddenMap, canFinishSelected, finishActionSelected) {
-  const theme = getCanvasTheme();
-  const tw = Math.max(22, Math.min(W / 24, H / 16));
-  const th = tw * 0.52;
-  const originX = W / 2;
-  const originY = H * 0.54 - 10 * th + 25;
+let _terrainStatsCache = { ref: null, stats: { minH: 0, maxH: 0, meanRelH: 2.0 } };
 
-  function isoProject(dr, dc, hVal = 0) {
-    const x = originX + (dc - dr) * tw;
-    const y = originY + (dc + dr) * th - hVal * elevScale;
-    return { x, y };
+function getTerrainStats() {
+  if (!appState || !appState.terrain) {
+    return { minH: 0, maxH: 0, meanRelH: 2.0 };
   }
-
-  function cornerMap(dr, dc) {
-    if (viewpointIndex === 1) return [9 - dc, 9 - dr];
-    if (viewpointIndex === 3) return [dr, 9 - dc];
-    if (viewpointIndex === 5) return [dc, dr];
-    return [9 - dr, dc];
+  if (_terrainStatsCache.ref === appState.terrain) {
+    return _terrainStatsCache.stats;
   }
-
-  if (viewpointIndex === 1) {
-    drawFinishZoneIso(isoProject, "dc", -0.95, 0, canFinishSelected, finishActionSelected);
-    drawFinishZoneIso(isoProject, "dc", 10.35, 1, canFinishSelected, finishActionSelected);
-  } else if (viewpointIndex === 3) {
-    drawFinishZoneIso(isoProject, "dr", -0.95, 1, canFinishSelected, finishActionSelected);
-    drawFinishZoneIso(isoProject, "dr", 10.35, 0, canFinishSelected, finishActionSelected);
-  } else if (viewpointIndex === 5) {
-    drawFinishZoneIso(isoProject, "dc", -0.95, 1, canFinishSelected, finishActionSelected);
-    drawFinishZoneIso(isoProject, "dc", 10.35, 0, canFinishSelected, finishActionSelected);
-  } else {
-    drawFinishZoneIso(isoProject, "dr", -0.95, 0, canFinishSelected, finishActionSelected);
-    drawFinishZoneIso(isoProject, "dr", 10.35, 1, canFinishSelected, finishActionSelected);
-  }
-
-  for (let dr = 0; dr < 10; dr++) {
-    for (let dc = 0; dc < 10; dc++) {
-      const [r, c] = cornerMap(dr, dc);
+  let minH = Infinity;
+  let maxH = -Infinity;
+  let sum = 0;
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 10; c++) {
       const h = appState.terrain[r][c];
-      const col = elevationColor(h);
+      if (h < minH) minH = h;
+      if (h > maxH) maxH = h;
+      sum += h;
+    }
+  }
+  if (!isFinite(minH)) minH = 0;
+  if (!isFinite(maxH)) maxH = 0;
+  const stats = {
+    minH,
+    maxH,
+    meanRelH: sum / 100 - minH,
+  };
+  _terrainStatsCache = { ref: appState.terrain, stats };
+  return stats;
+}
 
-      const baseHeight = 10;
-      const totalLift = h * elevScale + baseHeight;
+function createCamera(W, H) {
+  const yawRad = (cameraYaw * Math.PI) / 180;
+  const pitchRad = (cameraPitch * Math.PI) / 180;
+  const sinY = Math.sin(yawRad);
+  const cosY = Math.cos(yawRad);
+  const sinP = Math.sin(pitchRad);
+  const cosP = Math.cos(pitchRad);
 
-      const pN = isoProject(dr, dc, h);
-      const pE = isoProject(dr, dc + 1, h);
-      const pS = isoProject(dr + 1, dc + 1, h);
-      const pW = isoProject(dr + 1, dc, h);
+  const F = { x: sinY * cosP, y: cosY * cosP, z: -sinP };
+  const R = { x: cosY, y: -sinY, z: 0 };
+  const U = { x: sinY * sinP, y: cosY * sinP, z: cosP };
 
-      const bE = { x: pE.x, y: pE.y + totalLift };
-      const bS = { x: pS.x, y: pS.y + totalLift };
-      const bW = { x: pW.x, y: pW.y + totalLift };
+  const perspMix = clamp((88 - cameraPitch) / 18, 0, 1);
+  const D_CAM = 24.0;
+  const k = perspMix / D_CAM;
 
-      ctx.beginPath();
-      ctx.moveTo(pW.x, pW.y);
-      ctx.lineTo(pS.x, pS.y);
-      ctx.lineTo(bS.x, bS.y);
-      ctx.lineTo(bW.x, bW.y);
-      ctx.closePath();
-      ctx.fillStyle = col.left;
-      ctx.fill();
-      ctx.strokeStyle = theme.pillarStroke;
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
+  const eyeX = k > 1e-5 ? -(cosP * sinY) / k : 0;
+  const eyeY = k > 1e-5 ? -(cosP * cosY) / k : 0;
+  const eyeZBase = k > 1e-5 ? sinP / k : 0;
 
-      ctx.beginPath();
-      ctx.moveTo(pS.x, pS.y);
-      ctx.lineTo(pE.x, pE.y);
-      ctx.lineTo(bE.x, bE.y);
-      ctx.lineTo(bS.x, bS.y);
-      ctx.closePath();
-      ctx.fillStyle = col.right;
-      ctx.fill();
-      ctx.stroke();
+  const { minH, meanRelH } = getTerrainStats();
 
-      if (h > 0 && elevScale >= 4) {
-        ctx.strokeStyle = theme.contourStroke;
-        ctx.lineWidth = 0.7;
-        for (let step = 1; step <= h; step++) {
-          const dy = step * elevScale;
-          ctx.beginPath();
-          ctx.moveTo(pW.x, pW.y + dy);
-          ctx.lineTo(pS.x, pS.y + dy);
-          ctx.lineTo(pE.x, pE.y + dy);
-          ctx.stroke();
-        }
-      }
+  const isFlatTopDown = cameraPitch >= 89.2;
+  const hUnit = isFlatTopDown ? 0 : elevScale * 0.022;
+  const baseDrop = isFlatTopDown ? 0 : 0.28;
+  const targetZ = meanRelH * hUnit * 0.4;
+  const baseScale = Math.min(W / 17.0, H / 16.6);
 
-      const poly = [pN, pE, pS, pW];
-      const topCenter = {
-        x: (pN.x + pS.x) / 2,
-        y: (pN.y + pS.y) / 2,
-      };
-      cellPolygons.push({ r, c, poly, topCenter });
+  function projectInto(wx, wy, wz, out) {
+    const dx = wx;
+    const dy = wy;
+    const dz = wz - targetZ;
+    const qx = dx * R.x + dy * R.y;
+    const qy = dx * U.x + dy * U.y + dz * U.z;
+    const qz = dx * F.x + dy * F.y + dz * F.z;
+    const persp = 1.0 / Math.max(0.15, 1.0 + k * qz);
+    out.x = W / 2 + qx * baseScale * persp;
+    out.y = H / 2 - qy * baseScale * persp;
+    out.persp = persp;
+    out.depth = qz;
+    return out;
+  }
 
-      ctx.beginPath();
-      ctx.moveTo(pN.x, pN.y);
-      ctx.lineTo(pE.x, pE.y);
-      ctx.lineTo(pS.x, pS.y);
-      ctx.lineTo(pW.x, pW.y);
-      ctx.closePath();
-      if (analyticsActive && analyticsData) {
-        const aVal = getAnalyticsValue(r, c, analyticsLayer);
-        if (aVal !== null && aVal !== undefined) {
-          const mm = getAnalyticsMinMax(analyticsLayer);
-          ctx.fillStyle = getAnalyticsColor(aVal, mm.min, mm.max, ANALYTICS_LAYER_META[analyticsLayer].type);
-        } else {
-          ctx.fillStyle = col.top;
-        }
-      } else {
-        ctx.fillStyle = col.top;
-      }
-      ctx.fill();
-      ctx.strokeStyle = analyticsActive ? theme.gridStrokeAnalytics : theme.gridStroke;
-      ctx.lineWidth = 1;
-      ctx.stroke();
+  function project(wx, wy, wz = 0) {
+    return projectInto(wx, wy, wz, { x: 0, y: 0, persp: 1, depth: 0 });
+  }
 
-      decorateCellTop(r, c, poly, topCenter, tw * 0.42, legalMap, blockedMap, forbiddenMap, true);
+  return {
+    yawRad,
+    pitchRad,
+    sinY,
+    cosY,
+    sinP,
+    cosP,
+    F,
+    R,
+    U,
+    k,
+    eyeX,
+    eyeY,
+    eyeZ: targetZ + eyeZBase,
+    minH,
+    hUnit,
+    baseDrop,
+    targetZ,
+    baseScale,
+    isFlatTopDown,
+    project,
+    projectInto,
+  };
+}
+
+function drawWallQuad(pT0, pT1, pB1, pB0, fillColor, strokeColor) {
+  ctx.beginPath();
+  ctx.moveTo(pT0.x, pT0.y);
+  ctx.lineTo(pT1.x, pT1.y);
+  ctx.lineTo(pB1.x, pB1.y);
+  ctx.lineTo(pB0.x, pB0.y);
+  ctx.closePath();
+  ctx.fillStyle = fillColor;
+  ctx.fill();
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 0.75;
+  ctx.stroke();
+}
+
+function drawBoardContinuous(W, H, pInfo, canFinishSelected, finishActionSelected) {
+  const theme = getCanvasTheme();
+  const hc = isHighContrastActive();
+  const cam = createCamera(W, H);
+  const { sinY, cosY, cosP, k, eyeX, eyeY, hUnit, baseDrop, isFlatTopDown, project, projectInto } = cam;
+  const terrain = appState.terrain;
+  const minH = cam.minH;
+
+  // Classify P1 (beyond Row 9: y in [5.5, 6.25]) & P2 (beyond Row 0: y in [-6.25, -5.5]) finish zones
+  const fzDefs = [
+    { owner: 0, y0: 5.5, y1: 6.25 },
+    { owner: 1, y0: -6.25, y1: -5.5 },
+  ].map((def) => {
+    const centerProj = project(0, (def.y0 + def.y1) / 2, 0);
+    return { ...def, centerProj, isForeground: !isFlatTopDown && centerProj.depth <= 0 };
+  });
+
+  // Draw background finish zone(s) first so elevated pillars naturally occlude them
+  fzDefs.sort((a, b) => b.centerProj.depth - a.centerProj.depth);
+  for (const fz of fzDefs) {
+    if (!fz.isForeground) {
+      drawFinishZoneContinuous(cam, fz.y0, fz.y1, fz.owner, false, canFinishSelected, finishActionSelected);
     }
   }
 
-  ctx.fillStyle = theme.coordColor;
-  ctx.font = `600 10.5px ${theme.fontMono}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-
-  const [r00] = cornerMap(0, 0);
-  const [r90] = cornerMap(9, 0);
-  const [r09] = cornerMap(0, 9);
-
-  for (let i = 0; i < 10; i++) {
-    const [ri, ci] = cornerMap(i, 0);
-    const labelL = r00 !== r90 ? `r${ri}` : `c${ci}`;
-    const posL = isoProject(i + 0.5, -0.45, 0);
-    ctx.fillText(labelL, posL.x, posL.y);
-
-    const [rj, cj] = cornerMap(0, i);
-    const labelT = r00 !== r09 ? `r${rj}` : `c${cj}`;
-    const posT = isoProject(-0.45, i + 0.5, 0);
-    ctx.fillText(labelT, posT.x, posT.y);
+  // Exact back-to-front painter's sort over the 10x10 axis-aligned pillar grid
+  for (let i = 0; i < 100; i++) {
+    const cell = _sortCells[i];
+    const cx = cell.c - 4.5;
+    const cy = cell.r - 4.5;
+    cell.sortKey =
+      k > 1e-5
+        ? (k * 0.5) * (cx * cx + cy * cy) + cosP * (cx * sinY + cy * cosY)
+        : cx * sinY + cy * cosY;
   }
-}
+  _sortCells.sort((a, b) => b.sortKey - a.sortKey);
 
-function drawFinishZoneIso(isoProject, axis, val, finishOwnerPlayer, canFinishSelected, finishActionSelected) {
-  const theme = getCanvasTheme();
-  const fzTheme = theme.finishZone;
-  const isSelectedOwner = canFinishSelected && selectedPlayer === finishOwnerPlayer;
-  const isExecutableFinish =
-    isSelectedOwner && !appState.done && appState.current_player === finishOwnerPlayer && finishActionSelected !== null;
-  let p0, p1, p2, p3;
-  const stripW = 0.6;
-  if (axis === "dr") {
-    p0 = isoProject(val, 0, 0);
-    p1 = isoProject(val, 10, 0);
-    p2 = isoProject(val + stripW, 10, 0);
-    p3 = isoProject(val + stripW, 0, 0);
-  } else {
-    p0 = isoProject(0, val, 0);
-    p1 = isoProject(10, val, 0);
-    p2 = isoProject(10, val + stripW, 0);
-    p3 = isoProject(0, val + stripW, 0);
-  }
-  const poly = [p0, p1, p2, p3];
-  const center = {
-    x: (p0.x + p1.x + p2.x + p3.x) / 4,
-    y: (p0.y + p1.y + p2.y + p3.y) / 4,
-  };
-  finishZones.push({
-    player: finishOwnerPlayer,
-    poly,
-    center,
-    action: isExecutableFinish ? finishActionSelected : null,
-  });
+  const is3DPieces = cameraPitch < 85;
+  const analyticsMM = (analyticsActive && analyticsData) ? getAnalyticsMinMax(analyticsLayer) : null;
+  const analyticsType = analyticsMM ? ANALYTICS_LAYER_META[analyticsLayer].type : null;
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(p0.x, p0.y);
-  ctx.lineTo(p1.x, p1.y);
-  ctx.lineTo(p2.x, p2.y);
-  ctx.lineTo(p3.x, p3.y);
-  ctx.closePath();
-  ctx.fillStyle = isSelectedOwner ? fzTheme.activeFill : fzTheme.idleFill;
-  ctx.strokeStyle = isSelectedOwner
-    ? fzTheme.activeStroke
-    : finishOwnerPlayer === 0
-    ? fzTheme.p1Stroke
-    : fzTheme.p2Stroke;
-  ctx.lineWidth = isSelectedOwner ? 2.2 : 1;
-  ctx.fill();
-  ctx.stroke();
+  for (let ci = 0; ci < 100; ci++) {
+    const cell = _sortCells[ci];
+    const r = cell.r;
+    const c = cell.c;
+    const rawH = terrain[r][c];
+    const relH = Math.max(0, rawH - minH);
+    const col = elevationColor(relH);
+    const x0 = c - 5;
+    const x1 = c - 4;
+    const y0 = r - 5;
+    const y1 = r - 4;
+    const topZ = relH * hUnit;
+    const botZ = -baseDrop;
 
-  ctx.fillStyle = isSelectedOwner ? fzTheme.activeText : fzTheme.idleText;
-  ctx.font = `700 10.5px ${theme.fontSans}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(
-    isExecutableFinish
-      ? `CLICK TO FINISH P${finishOwnerPlayer + 1} PIECE`
-      : isSelectedOwner
-      ? `P${finishOwnerPlayer + 1} PIECE CAN FINISH HERE`
-      : `P${finishOwnerPlayer + 1} FINISH ROW ${finishOwnerPlayer === 0 ? 9 : 0}`,
-    center.x,
-    center.y
-  );
-  ctx.restore();
-}
+    const slot = _cellPolyPool[ci];
+    slot.r = r;
+    slot.c = c;
+    const poly = slot.poly;
+    const p00 = projectInto(x0, y0, topZ, poly[0]);
+    const p10 = projectInto(x1, y0, topZ, poly[1]);
+    const p11 = projectInto(x1, y1, topZ, poly[2]);
+    const p01 = projectInto(x0, y1, topZ, poly[3]);
 
-// ---------------------------------------------------------------------------
-// 3D SIDE VIEWS (PERSPECTIVE PROJECTION)
-// ---------------------------------------------------------------------------
-function drawBoard3DSide(W, H, legalMap, blockedMap, forbiddenMap, canFinishSelected, finishActionSelected) {
-  const theme = getCanvasTheme();
-  const D = 13.5;
-  const W_front = Math.min(W * 0.82, 880);
-  const baseY_front = H * 0.84;
-  const baseY_back = H * 0.16;
+    if (!isFlatTopDown) {
+      const showSouth = k > 1e-5 ? eyeY < y0 : cosY > 1e-6;
+      const showNorth = k > 1e-5 ? eyeY > y1 : cosY < -1e-6;
+      const showWest = k > 1e-5 ? eyeX < x0 : sinY > 1e-6;
+      const showEast = k > 1e-5 ? eyeX > x1 : sinY < -1e-6;
 
-  const H_cam = (baseY_front - baseY_back) / (1.0 / D - 1.0 / (10.0 + D));
-  const y_horizon = baseY_front - H_cam / D;
-  const baseHeight = 12;
+      const sRelH = r > 0 ? Math.max(0, terrain[r - 1][c] - minH) : -1;
+      const nRelH = r < 9 ? Math.max(0, terrain[r + 1][c] - minH) : -1;
+      const wRelH = c > 0 ? Math.max(0, terrain[r][c - 1] - minH) : -1;
+      const eRelH = c < 9 ? Math.max(0, terrain[r][c + 1] - minH) : -1;
 
-  function sideProject(u, v, hVal = 0) {
-    const persp = D / (v + D);
-    const x = W / 2 + ((u - 5.0) / 10.0) * W_front * persp;
-    const y_ground = y_horizon + H_cam / (v + D);
-    const y = y_ground - hVal * elevScale * 1.6 * persp;
-    return { x, y, persp };
-  }
+      const drawSouth = showSouth && relH > sRelH;
+      const drawNorth = showNorth && relH > nRelH;
+      const drawWest = showWest && relH > wRelH;
+      const drawEast = showEast && relH > eRelH;
 
-  function sideMap(u, v) {
-    if (viewpointIndex === 0) return [v, u];
-    if (viewpointIndex === 2) return [9 - u, v];
-    if (viewpointIndex === 4) return [9 - v, 9 - u];
-    return [u, 9 - v];
-  }
+      if (drawSouth || drawNorth || drawWest || drawEast) {
+        const wallCols = getWallColors(relH);
+        const wallStroke = hc ? "rgba(0, 0, 0, 0.68)" : theme.pillarStroke;
+        const b00 = projectInto(x0, y0, botZ, _b00);
+        const b10 = projectInto(x1, y0, botZ, _b10);
+        const b11 = projectInto(x1, y1, botZ, _b11);
+        const b01 = projectInto(x0, y1, botZ, _b01);
 
-  if (viewpointIndex === 0) {
-    drawFinishZoneSide(sideProject, "v", 10.15, 0.7, 0, canFinishSelected, finishActionSelected);
-    drawFinishZoneSide(sideProject, "v", -0.85, 0.7, 1, canFinishSelected, finishActionSelected);
-  } else if (viewpointIndex === 2) {
-    drawFinishZoneSide(sideProject, "u", -0.85, 0.7, 0, canFinishSelected, finishActionSelected);
-    drawFinishZoneSide(sideProject, "u", 10.15, 0.7, 1, canFinishSelected, finishActionSelected);
-  } else if (viewpointIndex === 4) {
-    drawFinishZoneSide(sideProject, "v", -0.85, 0.7, 0, canFinishSelected, finishActionSelected);
-    drawFinishZoneSide(sideProject, "v", 10.15, 0.7, 1, canFinishSelected, finishActionSelected);
-  } else if (viewpointIndex === 6) {
-    drawFinishZoneSide(sideProject, "u", -0.85, 0.7, 1, canFinishSelected, finishActionSelected);
-    drawFinishZoneSide(sideProject, "u", 10.15, 0.7, 0, canFinishSelected, finishActionSelected);
-  }
+        if (drawSouth) drawWallQuad(p00, p10, b10, b00, wallCols.south, wallStroke);
+        if (drawNorth) drawWallQuad(p11, p01, b01, b11, wallCols.north, wallStroke);
+        if (drawWest) drawWallQuad(p01, p00, b00, b01, wallCols.west, wallStroke);
+        if (drawEast) drawWallQuad(p10, p11, b11, b10, wallCols.east, wallStroke);
 
-  for (let v = 9; v >= 0; v--) {
-    const colOrder = [0, 1, 2, 3, 4, 9, 8, 7, 6, 5];
-    for (const u of colOrder) {
-      const [r, c] = sideMap(u, v);
-      const h = appState.terrain[r][c];
-      const col = elevationColor(h);
-
-      const pFL = sideProject(u, v, h);
-      const pFR = sideProject(u + 1, v, h);
-      const pBR = sideProject(u + 1, v + 1, h);
-      const pBL = sideProject(u, v + 1, h);
-
-      const bFL = sideProject(u, v, 0);
-      const bFR = sideProject(u + 1, v, 0);
-      const drop = baseHeight * pFL.persp;
-      const bFL_y = bFL.y + drop;
-      const bFR_y = bFR.y + drop;
-
-      ctx.beginPath();
-      ctx.moveTo(pFL.x, pFL.y);
-      ctx.lineTo(pFR.x, pFR.y);
-      ctx.lineTo(bFR.x, bFR_y);
-      ctx.lineTo(bFL.x, bFL_y);
-      ctx.closePath();
-      ctx.fillStyle = col.left;
-      ctx.fill();
-      ctx.strokeStyle = theme.pillarStroke;
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
-
-      if (u < 5) {
-        const bBR = sideProject(u + 1, v + 1, 0);
-        const bBR_y = bBR.y + drop;
-        ctx.beginPath();
-        ctx.moveTo(pFR.x, pFR.y);
-        ctx.lineTo(pBR.x, pBR.y);
-        ctx.lineTo(bBR.x, bBR_y);
-        ctx.lineTo(bFR.x, bFR_y);
-        ctx.closePath();
-        ctx.fillStyle = col.right;
-        ctx.fill();
-        ctx.strokeStyle = theme.pillarStroke;
-        ctx.lineWidth = 0.7;
-        ctx.stroke();
-      } else {
-        const bBL = sideProject(u, v + 1, 0);
-        const bBL_y = bBL.y + drop;
-        ctx.beginPath();
-        ctx.moveTo(pBL.x, pBL.y);
-        ctx.lineTo(pFL.x, pFL.y);
-        ctx.lineTo(bFL.x, bFL_y);
-        ctx.lineTo(bBL.x, bBL_y);
-        ctx.closePath();
-        ctx.fillStyle = col.left;
-        ctx.fill();
-        ctx.strokeStyle = theme.pillarStroke;
-        ctx.lineWidth = 0.7;
-        ctx.stroke();
-      }
-
-      if (h > 0 && elevScale >= 4) {
-        ctx.strokeStyle = theme.contourStroke;
-        ctx.lineWidth = 0.7;
-        for (let step = 0; step < h; step++) {
-          const ptL = sideProject(u, v, step);
-          const ptR = sideProject(u + 1, v, step);
+        if (relH > 0 && elevScale >= 4) {
           ctx.beginPath();
-          ctx.moveTo(ptL.x, ptL.y);
-          ctx.lineTo(ptR.x, ptR.y);
-          ctx.stroke();
-
-          if (u < 5) {
-            const ptBR_k = sideProject(u + 1, v + 1, step);
-            ctx.beginPath();
-            ctx.moveTo(ptR.x, ptR.y);
-            ctx.lineTo(ptBR_k.x, ptBR_k.y);
-            ctx.stroke();
-          } else {
-            const ptBL_k = sideProject(u, v + 1, step);
-            ctx.beginPath();
-            ctx.moveTo(ptBL_k.x, ptBL_k.y);
-            ctx.lineTo(ptL.x, ptL.y);
+          let hasContour = false;
+          if (drawSouth) {
+            for (let step = Math.max(0, sRelH); step < relH; step++) {
+              const zStep = step * hUnit;
+              const c0 = projectInto(x0, y0, zStep, _c0);
+              const c1 = projectInto(x1, y0, zStep, _c1);
+              ctx.moveTo(c0.x, c0.y);
+              ctx.lineTo(c1.x, c1.y);
+              hasContour = true;
+            }
+          }
+          if (drawNorth) {
+            for (let step = Math.max(0, nRelH); step < relH; step++) {
+              const zStep = step * hUnit;
+              const c0 = projectInto(x1, y1, zStep, _c0);
+              const c1 = projectInto(x0, y1, zStep, _c1);
+              ctx.moveTo(c0.x, c0.y);
+              ctx.lineTo(c1.x, c1.y);
+              hasContour = true;
+            }
+          }
+          if (drawWest) {
+            for (let step = Math.max(0, wRelH); step < relH; step++) {
+              const zStep = step * hUnit;
+              const c0 = projectInto(x0, y1, zStep, _c0);
+              const c1 = projectInto(x0, y0, zStep, _c1);
+              ctx.moveTo(c0.x, c0.y);
+              ctx.lineTo(c1.x, c1.y);
+              hasContour = true;
+            }
+          }
+          if (drawEast) {
+            for (let step = Math.max(0, eRelH); step < relH; step++) {
+              const zStep = step * hUnit;
+              const c0 = projectInto(x1, y0, zStep, _c0);
+              const c1 = projectInto(x1, y1, zStep, _c1);
+              ctx.moveTo(c0.x, c0.y);
+              ctx.lineTo(c1.x, c1.y);
+              hasContour = true;
+            }
+          }
+          if (hasContour) {
+            ctx.strokeStyle = hc ? "rgba(255, 255, 255, 0.48)" : theme.contourStroke;
+            ctx.lineWidth = hc ? 1.05 : 0.7;
             ctx.stroke();
           }
         }
       }
+    }
 
-      const poly = [pFL, pFR, pBR, pBL];
-      const topCenter = {
-        x: (pFL.x + pFR.x + pBR.x + pBL.x) / 4,
-        y: (pFL.y + pFR.y + pBR.y + pBL.y) / 4,
-      };
-      cellPolygons.push({ r, c, poly, topCenter });
+    const topCenter = projectInto(c - 4.5, r - 4.5, topZ, slot.topCenter);
+    _cellCenterByIdx[r * 10 + c] = topCenter;
 
-      ctx.beginPath();
-      ctx.moveTo(pFL.x, pFL.y);
-      ctx.lineTo(pFR.x, pFR.y);
-      ctx.lineTo(pBR.x, pBR.y);
-      ctx.lineTo(pBL.x, pBL.y);
-      ctx.closePath();
-      if (analyticsActive && analyticsData) {
-        const aVal = getAnalyticsValue(r, c, analyticsLayer);
-        if (aVal !== null && aVal !== undefined) {
-          const mm = getAnalyticsMinMax(analyticsLayer);
-          ctx.fillStyle = getAnalyticsColor(aVal, mm.min, mm.max, ANALYTICS_LAYER_META[analyticsLayer].type);
-        } else {
-          ctx.fillStyle = col.top;
-        }
+    ctx.beginPath();
+    ctx.moveTo(p00.x, p00.y);
+    ctx.lineTo(p10.x, p10.y);
+    ctx.lineTo(p11.x, p11.y);
+    ctx.lineTo(p01.x, p01.y);
+    ctx.closePath();
+
+    if (analyticsMM) {
+      const aVal = getAnalyticsValue(r, c, analyticsLayer);
+      if (aVal !== null && aVal !== undefined) {
+        ctx.fillStyle = getAnalyticsColor(aVal, analyticsMM.min, analyticsMM.max, analyticsType);
       } else {
         ctx.fillStyle = col.top;
       }
-      ctx.fill();
-      ctx.strokeStyle = analyticsActive ? theme.gridStrokeAnalytics : theme.gridStroke;
-      ctx.lineWidth = 1;
-      ctx.stroke();
+    } else {
+      ctx.fillStyle = col.top;
+    }
+    ctx.fill();
+    ctx.strokeStyle = analyticsActive
+      ? theme.gridStrokeAnalytics
+      : (hc ? "rgba(10, 10, 14, 0.34)" : theme.gridStroke);
+    ctx.lineWidth = 1;
+    ctx.stroke();
 
-      const tileRad = Math.abs(pFR.x - pFL.x) * 0.40;
-      decorateCellTop(r, c, poly, topCenter, tileRad, legalMap, blockedMap, forbiddenMap, true);
+    if (hc) {
+      ctx.beginPath();
+      let hasStepEdge = false;
+      if (r > 0 && terrain[r - 1][c] < rawH) {
+        ctx.moveTo(p00.x, p00.y);
+        ctx.lineTo(p10.x, p10.y);
+        hasStepEdge = true;
+      }
+      if (r < 9 && terrain[r + 1][c] < rawH) {
+        ctx.moveTo(p11.x, p11.y);
+        ctx.lineTo(p01.x, p01.y);
+        hasStepEdge = true;
+      }
+      if (c > 0 && terrain[r][c - 1] < rawH) {
+        ctx.moveTo(p01.x, p01.y);
+        ctx.lineTo(p00.x, p00.y);
+        hasStepEdge = true;
+      }
+      if (c < 9 && terrain[r][c + 1] < rawH) {
+        ctx.moveTo(p10.x, p10.y);
+        ctx.lineTo(p11.x, p11.y);
+        hasStepEdge = true;
+      }
+      if (hasStepEdge) {
+        ctx.strokeStyle = "rgba(10, 10, 14, 0.82)";
+        ctx.lineWidth = isFlatTopDown ? 2.1 : 1.85;
+        ctx.stroke();
+      }
+    }
+
+    const edgeLenX = Math.hypot(p10.x - p00.x, p10.y - p00.y);
+    const edgeLenY = Math.hypot(p01.x - p00.x, p01.y - p00.y);
+    const tileRad = Math.min(edgeLenX, edgeLenY) * 0.40;
+    const screenSpan = ((edgeLenX + edgeLenY) * 0.5) * 0.40;
+    const radius = Math.max(tileRad, screenSpan * 0.85);
+
+    decorateCellTop(r, c, poly, topCenter, radius, pInfo, is3DPieces, cam);
+  }
+  cellPolygons = _cellPolyPool;
+
+  // Draw foreground finish zone(s) after pillars so nearby peaks never obscure them
+  for (const fz of fzDefs) {
+    if (fz.isForeground) {
+      drawFinishZoneContinuous(cam, fz.y0, fz.y1, fz.owner, true, canFinishSelected, finishActionSelected);
     }
   }
 
+  // Coordinate labels along camera-facing edges
   ctx.fillStyle = theme.coordColor;
   ctx.font = `600 10.5px ${theme.fontMono}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  const [r_f0] = sideMap(0, 0);
-  const [r_f9] = sideMap(9, 0);
-  for (let u = 0; u < 10; u++) {
-    const [ru, cu] = sideMap(u, 0);
-    const colLabel = r_f0 !== r_f9 ? `r${ru}` : `c${cu}`;
-    const posFront = sideProject(u + 0.5, -0.42, 0);
-    ctx.fillText(colLabel, posFront.x, posFront.y);
-  }
+  const yEdge = cosY >= 0 ? -5.24 : 5.24;
+  const xEdge = sinY >= 0 ? -5.36 : 5.36;
+  for (let i = 0; i < 10; i++) {
+    const posC = projectInto(i - 4.5, yEdge, 0, _c0);
+    ctx.fillText(`c${i}`, posC.x, posC.y);
 
-  const [r_s0] = sideMap(0, 0);
-  const [r_s9] = sideMap(0, 9);
-  for (let v = 0; v < 10; v++) {
-    const [rv, cv] = sideMap(0, v);
-    const rowLabel = r_s0 !== r_s9 ? `r${rv}` : `c${cv}`;
-    const posSide = sideProject(-0.55, v + 0.5, 0);
-    ctx.fillText(rowLabel, posSide.x, posSide.y);
+    const posR = projectInto(xEdge, i - 4.5, 0, _c1);
+    ctx.fillText(`r${i}`, posR.x, posR.y);
   }
 }
 
-function drawFinishZoneSide(sideProject, axis, val, widthStrip, finishOwnerPlayer, canFinishSelected, finishActionSelected) {
+function drawFinishZoneContinuous(cam, y0, y1, finishOwnerPlayer, isForeground, canFinishSelected, finishActionSelected) {
   const theme = getCanvasTheme();
   const fzTheme = theme.finishZone;
   const isSelectedOwner = canFinishSelected && selectedPlayer === finishOwnerPlayer;
   const isExecutableFinish =
     isSelectedOwner && !appState.done && appState.current_player === finishOwnerPlayer && finishActionSelected !== null;
-  let p0, p1, p2, p3;
-  if (axis === "v") {
-    p0 = sideProject(0, val, 0);
-    p1 = sideProject(10, val, 0);
-    p2 = sideProject(10, val + widthStrip, 0);
-    p3 = sideProject(0, val + widthStrip, 0);
-  } else {
-    p0 = sideProject(val, 0, 0);
-    p1 = sideProject(val, 10, 0);
-    p2 = sideProject(val + widthStrip, 10, 0);
-    p3 = sideProject(val + widthStrip, 0, 0);
-  }
+
+  const p0 = cam.project(-5, y0, 0);
+  const p1 = cam.project(5, y0, 0);
+  const p2 = cam.project(5, y1, 0);
+  const p3 = cam.project(-5, y1, 0);
   const poly = [p0, p1, p2, p3];
-  const center = {
-    x: (p0.x + p1.x + p2.x + p3.x) / 4,
-    y: (p0.y + p1.y + p2.y + p3.y) / 4,
-  };
+
+  const yMid = (y0 + y1) / 2;
+  const center = cam.project(0, yMid, 0);
+  const leftMid = cam.project(-5, yMid, 0);
+  const rightMid = cam.project(5, yMid, 0);
+
   finishZones.push({
     player: finishOwnerPlayer,
     poly,
     center,
+    isForeground,
     action: isExecutableFinish ? finishActionSelected : null,
   });
 
@@ -1901,234 +3270,113 @@ function drawFinishZoneSide(sideProject, axis, val, widthStrip, finishOwnerPlaye
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = isSelectedOwner ? fzTheme.activeText : fzTheme.idleText;
-  ctx.font = `700 10.5px ${theme.fontSans}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(
-    isExecutableFinish
-      ? `CLICK TO FINISH P${finishOwnerPlayer + 1} PIECE`
-      : isSelectedOwner
-      ? `P${finishOwnerPlayer + 1} PIECE CAN FINISH HERE`
-      : `PLAYER ${finishOwnerPlayer + 1} FINISH ROW ${finishOwnerPlayer === 0 ? 9 : 0}`,
-    center.x,
-    center.y
-  );
-  ctx.restore();
-}
-
-// ---------------------------------------------------------------------------
-// 2D Tactical Renderer Supporting All 8 Viewpoints
-// ---------------------------------------------------------------------------
-function drawBoard2D(W, H, legalMap, blockedMap, forbiddenMap, canFinishSelected, finishActionSelected) {
-  const theme = getCanvasTheme();
-  const marginY = 65;
-  const boardPx = Math.min(W - 80, H - marginY * 2);
-  const cellSz = Math.max(26, Math.floor(boardPx / 10));
-  const totalSz = cellSz * 10;
-  const startX = (W - totalSz) / 2;
-  const startY = (H - totalSz) / 2;
-
-  const isFlipped2D = viewpointIndex === 3 || viewpointIndex === 4 || viewpointIndex === 5;
-  const topFinPlayer = isFlipped2D ? 1 : 0;
-  const botFinPlayer = isFlipped2D ? 0 : 1;
-
-  drawFinishZoneBanner2D(startX, startY - 36, totalSz, 26, topFinPlayer, canFinishSelected, finishActionSelected);
-  drawFinishZoneBanner2D(startX, startY + totalSz + 10, totalSz, 26, botFinPlayer, canFinishSelected, finishActionSelected);
-
-  for (let dr = 0; dr < 10; dr++) {
-    for (let dc = 0; dc < 10; dc++) {
-      const r = isFlipped2D ? dr : 9 - dr;
-      const c = isFlipped2D ? 9 - dc : dc;
-      const x = startX + dc * cellSz;
-      const y = startY + dr * cellSz;
-      const h = appState.terrain[r][c];
-      const col = elevationColor(h);
-
-      const poly = [
-        { x, y },
-        { x: x + cellSz, y },
-        { x: x + cellSz, y: y + cellSz },
-        { x, y: y + cellSz },
-      ];
-      const topCenter = { x: x + cellSz / 2, y: y + cellSz / 2 };
-      cellPolygons.push({ r, c, poly, topCenter });
-
-      if (analyticsActive && analyticsData) {
-        const aVal = getAnalyticsValue(r, c, analyticsLayer);
-        if (aVal !== null && aVal !== undefined) {
-          const mm = getAnalyticsMinMax(analyticsLayer);
-          ctx.fillStyle = getAnalyticsColor(aVal, mm.min, mm.max, ANALYTICS_LAYER_META[analyticsLayer].type);
-        } else {
-          ctx.fillStyle = col.top;
-        }
-      } else {
-        ctx.fillStyle = col.top;
-      }
-      ctx.fillRect(x, y, cellSz, cellSz);
-
-      ctx.strokeStyle = analyticsActive ? theme.gridStrokeAnalytics : theme.gridStroke;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x, y, cellSz, cellSz);
-
-      decorateCellTop(r, c, poly, topCenter, cellSz * 0.38, legalMap, blockedMap, forbiddenMap, false);
-    }
+  const dx = rightMid.x - leftMid.x;
+  const dy = rightMid.y - leftMid.y;
+  let textAngle = Math.atan2(dy, dx);
+  if (textAngle > Math.PI / 2 || textAngle < -Math.PI / 2) {
+    textAngle += Math.PI;
   }
+  const stripLen = Math.hypot(dx, dy);
+  const fontSize = Math.round(clamp(stripLen * 0.028, 8.5, 11) * 2) / 2;
 
-  ctx.fillStyle = theme.coordColor;
-  ctx.font = `600 10.5px ${theme.fontMono}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  for (let i = 0; i < 10; i++) {
-    const r = isFlipped2D ? i : 9 - i;
-    const c = isFlipped2D ? 9 - i : i;
-    ctx.fillText(`r${r}`, startX - 16, startY + i * cellSz + cellSz / 2);
-    ctx.fillText(`c${c}`, startX + i * cellSz + cellSz / 2, startY - 9);
-  }
-}
-
-function drawFinishZoneBanner2D(x, y, w, h, finishOwnerPlayer, canFinishSelected, finishActionSelected) {
-  const theme = getCanvasTheme();
-  const fzTheme = theme.finishZone;
-  const isSelectedOwner = canFinishSelected && selectedPlayer === finishOwnerPlayer;
-  const isExecutableFinish =
-    isSelectedOwner && !appState.done && appState.current_player === finishOwnerPlayer && finishActionSelected !== null;
-  const poly = [
-    { x, y },
-    { x: x + w, y },
-    { x: x + w, y: y + h },
-    { x, y: y + h },
-  ];
-  const center = { x: x + w / 2, y: y + h / 2 };
-  finishZones.push({ player: finishOwnerPlayer, poly, center, action: isExecutableFinish ? finishActionSelected : null });
-
-  ctx.save();
-  ctx.fillStyle = isSelectedOwner ? fzTheme.activeFill : fzTheme.idleFill;
-  ctx.strokeStyle = isSelectedOwner
-    ? fzTheme.activeStroke
-    : finishOwnerPlayer === 0
-    ? fzTheme.p1Stroke
-    : fzTheme.p2Stroke;
-  ctx.lineWidth = isSelectedOwner ? 2 : 1;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 4);
-  ctx.fill();
-  ctx.stroke();
-
+  ctx.translate(center.x, center.y);
+  ctx.rotate(textAngle);
   ctx.fillStyle = isSelectedOwner ? fzTheme.activeText : fzTheme.idleText;
-  ctx.font = `700 11px ${theme.fontSans}`;
+  ctx.font = `700 ${fontSize.toFixed(1)}px ${theme.fontSans}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const label = isExecutableFinish
     ? `CLICK TO FINISH P${finishOwnerPlayer + 1} PIECE`
     : isSelectedOwner
     ? `P${finishOwnerPlayer + 1} PIECE CAN FINISH HERE`
-    : `PLAYER ${finishOwnerPlayer + 1} FINISH ZONE (Beyond Row ${finishOwnerPlayer === 0 ? 9 : 0})`;
-  ctx.fillText(label, center.x, center.y);
+    : `P${finishOwnerPlayer + 1} FINISH ROW ${finishOwnerPlayer === 0 ? 9 : 0}`;
+  ctx.fillText(label, 0, 0);
   ctx.restore();
 }
 
 // ---------------------------------------------------------------------------
-// Cell Top Overlays & Piece Shape Rendering
+// Cell Top Overlays & Rotating 3D Piece Shape Rendering
 // ---------------------------------------------------------------------------
-function decorateCellTop(r, c, poly, topCenter, radius, legalMap, blockedMap, forbiddenMap, is3D = true) {
+function decorateCellTop(r, c, poly, topCenter, radius, pInfo, is3D = true, cam = null) {
   const theme = getCanvasTheme();
   const ov = theme.overlays;
-  const key = `${r},${c}`;
+  const hc = isHighContrastActive();
+  const idx = r * 10 + c;
   const isHovered = hoveredCell && hoveredCell.r === r && hoveredCell.c === c;
-  const legalMove = legalMap ? legalMap.get(key) : null;
-  const forbiddenMove = forbiddenMap ? forbiddenMap.get(key) : null;
-  const blockedMove = blockedMap ? blockedMap.get(key) : null;
+  const legalMove = _legalArr[idx];
+  const forbiddenMove = _forbiddenArr[idx];
+  const blockedMove = _blockedArr[idx];
   const lastMove = appState.last_move;
   const isLastFrom = lastMove && lastMove.from_r === r && lastMove.from_c === c;
   const isLastTo = lastMove && !lastMove.is_finish && lastMove.to_r === r && lastMove.to_c === c;
   const isTurnPiece = !appState.done && selectedPlayer === appState.current_player;
 
-  const pInfo = getSelectedPieceInfo();
   const isVanguard = pInfo && pInfo.type === 1;
   const isVanguardBonus =
     (legalMove && (legalMove.is_vanguard_bonus || (isVanguard && legalMove.d_min === 4))) ||
     (forbiddenMove && (forbiddenMove.is_vanguard_bonus || (isVanguard && (forbiddenMove.d_min === 4 || forbiddenMove.d_unblocked === 4)))) ||
     (blockedMove && (blockedMove.is_vanguard_bonus || (isVanguard && blockedMove.d_min === 4)));
 
-  function fillPoly(color, strokeColor = null, lineW = 1.5) {
-    ctx.beginPath();
-    ctx.moveTo(poly[0].x, poly[0].y);
-    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
-    ctx.closePath();
-    if (color) {
-      ctx.fillStyle = color;
-      ctx.fill();
-    }
-    if (strokeColor) {
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = lineW;
-      ctx.stroke();
-    }
-  }
-
   if (isLastFrom || isLastTo) {
-    fillPoly(ov.lastMoveFill, ov.lastMoveStroke, 1.6);
+    fillCellPoly(poly, ov.lastMoveFill, ov.lastMoveStroke, 1.6);
   }
 
   if (legalMove) {
     if (isVanguardBonus) {
       if (legalMove.is_enemy) {
-        fillPoly(ov.vanguardCapFill, ov.vanguardCapStroke, 2.4);
+        fillCellPoly(poly, ov.vanguardCapFill, ov.vanguardCapStroke, 2.4);
       } else {
-        fillPoly(ov.vanguardFill, ov.vanguardStroke, 2.0);
+        fillCellPoly(poly, ov.vanguardFill, ov.vanguardStroke, 2.0);
       }
     } else if (legalMove.is_enemy) {
-      fillPoly(ov.captureFill, ov.captureStroke, 2.0);
+      fillCellPoly(poly, ov.captureFill, ov.captureStroke, 2.0);
     } else if (isTurnPiece) {
-      fillPoly(ov.legalTurnFill, ov.legalTurnStroke, 1.5);
+      fillCellPoly(poly, ov.legalTurnFill, ov.legalTurnStroke, 1.5);
     } else {
-      fillPoly(ov.legalPreviewFill, ov.legalPreviewStroke, 1.5);
+      fillCellPoly(poly, ov.legalPreviewFill, ov.legalPreviewStroke, 1.5);
     }
   } else if (forbiddenMove) {
     if (forbiddenMove.forbidden_reason === "combat_failed" || forbiddenMove.forbidden_reason === "leap_cannot_capture" || forbiddenMove.forbidden_reason === "special_cannot_capture") {
-      fillPoly(ov.forbiddenCombatFill, ov.forbiddenCombatStroke, 1.3);
+      fillCellPoly(poly, ov.forbiddenCombatFill, ov.forbiddenCombatStroke, 1.3);
     } else if (forbiddenMove.forbidden_reason === "friendly_occupied") {
-      fillPoly(ov.forbiddenFriendlyFill, ov.forbiddenFriendlyStroke, 1.1);
+      fillCellPoly(poly, ov.forbiddenFriendlyFill, ov.forbiddenFriendlyStroke, 1.1);
     } else if (forbiddenMove.forbidden_reason === "enemy_path_blocked") {
-      fillPoly(ov.forbiddenEnemyFill, ov.forbiddenEnemyStroke, 1.1);
+      fillCellPoly(poly, ov.forbiddenEnemyFill, ov.forbiddenEnemyStroke, 1.1);
     } else {
-      fillPoly(ov.forbiddenPathFill, ov.forbiddenPathStroke, 1.1);
+      fillCellPoly(poly, ov.forbiddenPathFill, ov.forbiddenPathStroke, 1.1);
     }
   } else if (blockedMove) {
     if (isVanguardBonus) {
-      fillPoly(ov.blockedVanguardFill, ov.blockedVanguardStroke, 1.8);
+      fillCellPoly(poly, ov.blockedVanguardFill, ov.blockedVanguardStroke, 1.8);
     } else {
-      fillPoly(ov.blockedFill, ov.blockedStroke, 1.5);
+      fillCellPoly(poly, ov.blockedFill, ov.blockedStroke, 1.5);
     }
   }
 
   if (isHovered) {
-    fillPoly(ov.hoverFill, ov.hoverStroke, 2.0);
+    fillCellPoly(poly, ov.hoverFill, ov.hoverStroke, 2.0);
   }
 
-  const h = appState.terrain[r][c];
-  ctx.fillStyle = theme.heightLabelColor;
-  ctx.font = `600 9.5px ${theme.fontMono}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const labelPos = {
-    x: poly[0].x * 0.55 + topCenter.x * 0.45,
-    y: poly[0].y * 0.55 + topCenter.y * 0.45,
-  };
-  ctx.fillText(`${h}`, labelPos.x, labelPos.y);
-
-  let pieceOnSquare = null;
-  let ownerPl = -1;
-  for (let pl = 0; pl < 2; pl++) {
-    for (const pc of appState.pieces[pl]) {
-      if (pc.status === 0 && pc.r === r && pc.c === c) {
-        pieceOnSquare = pc;
-        ownerPl = pl;
-        break;
-      }
+  const rawH = appState.terrain[r][c];
+  const relH = cam ? Math.max(0, rawH - cam.minH) : rawH;
+  let anchorCorner = poly[0];
+  let bestScore = anchorCorner.x * 0.65 + anchorCorner.y;
+  for (let i = 1; i < poly.length; i++) {
+    const score = poly[i].x * 0.65 + poly[i].y;
+    if (score < bestScore) {
+      bestScore = score;
+      anchorCorner = poly[i];
     }
   }
+  const labelX = anchorCorner.x * 0.55 + topCenter.x * 0.45;
+  const labelY = anchorCorner.y * 0.55 + topCenter.y * 0.45;
+  const activeCol = elevationColor(relH);
+  const useDarkDigit = !analyticsActive && (typeof activeCol.darkText === "boolean" ? activeCol.darkText : relH >= 6);
+  const hSprite = getHeightDigitSprite(rawH, useDarkDigit, hc);
+  ctx.drawImage(hSprite, labelX - 8, labelY - 7, 16, 14);
+
+  const pieceOnSquare = _pieceGrid[idx];
+  const ownerPl = _pieceOwnerGrid[idx];
 
   if (analyticsActive && analyticsData && showAnalyticsValues) {
     const aVal = getAnalyticsValue(r, c, analyticsLayer);
@@ -2152,7 +3400,7 @@ function decorateCellTop(r, c, poly, topCenter, radius, legalMap, blockedMap, fo
 
   if (pieceOnSquare) {
     if (!analyticsActive || showAnalyticsPieces) {
-      drawPieceToken(topCenter.x, topCenter.y, radius, ownerPl, pieceOnSquare, is3D);
+      drawPieceToken(topCenter.x, topCenter.y, radius, ownerPl, pieceOnSquare, is3D, r, c, relH, cam);
       if (legalMove && isVanguardBonus) {
         ctx.fillStyle = ov.badgeAccent;
         ctx.font = `700 10px ${theme.fontMono}`;
@@ -2169,7 +3417,7 @@ function decorateCellTop(r, c, poly, topCenter, radius, legalMap, blockedMap, fo
     }
   } else if (legalMove && !analyticsActive) {
     ctx.beginPath();
-    const dotRadius = radius * (isVanguardBonus ? 0.34 : 0.28);
+    const dotRadius = radius * (isVanguardBonus ? 0.34 : hc ? 0.31 : 0.28);
     ctx.arc(topCenter.x, topCenter.y, dotRadius, 0, Math.PI * 2);
     let dotCol = isTurnPiece ? ov.dotTurn : ov.dotPreview;
     if (isVanguardBonus) {
@@ -2189,6 +3437,10 @@ function decorateCellTop(r, c, poly, topCenter, radius, legalMap, blockedMap, fo
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("+1", topCenter.x, topCenter.y);
+    } else if (hc) {
+      ctx.strokeStyle = "rgba(10, 10, 14, 0.90)";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
     }
   } else if (forbiddenMove && !analyticsActive) {
     ctx.beginPath();
@@ -2202,235 +3454,171 @@ function decorateCellTop(r, c, poly, topCenter, radius, legalMap, blockedMap, fo
   }
 
   if (!pieceOnSquare && blockedMove && !analyticsActive) {
-    ctx.strokeStyle = ov.blockedStroke;
-    ctx.lineWidth = 2.0;
     const s = radius * 0.28;
     ctx.beginPath();
     ctx.moveTo(topCenter.x - s, topCenter.y - s);
     ctx.lineTo(topCenter.x + s, topCenter.y + s);
     ctx.moveTo(topCenter.x + s, topCenter.y - s);
     ctx.lineTo(topCenter.x - s, topCenter.y + s);
+    if (hc) {
+      ctx.strokeStyle = "rgba(10, 10, 14, 0.85)";
+      ctx.lineWidth = 3.6;
+      ctx.stroke();
+    }
+    ctx.strokeStyle = ov.blockedStroke;
+    ctx.lineWidth = 2.0;
     ctx.stroke();
   }
 }
 
-function drawPieceToken(cx, cy, radius, player, pc, is3D = true) {
+function drawPieceToken(cx, cy, radius, player, pc, is3D = true, r = 0, c = 0, h = 0, cam = null) {
   const isSelected = player === selectedPlayer && pc.piece_idx === selectedPieceIdx;
-  if (is3D) {
-    drawPieceShape3D(cx, cy, radius, player, pc, isSelected);
+  if (is3D && cam) {
+    drawPieceShape3D(r, c, h, cx, cy, radius, player, pc, isSelected, cam);
   } else {
     drawPieceShape2D(cx, cy, radius, player, pc, isSelected);
   }
 }
 
-function drawPieceShape3D(cx, cy, radius, player, pc, isSelected) {
+function drawPieceShape3D(r, c, h, cx, cy, radius, player, pc, isSelected, cam) {
   const theme = getCanvasTheme();
   const pt = theme.pieces;
   const pCol = player === 0 ? pt.p1 : pt.p2;
   const pType = pc.type;
-  const cylH = Math.max(12, Math.round(radius * 1.15));
-
-  const colBase = pCol.base;
-  const colLit = pCol.lit;
-  const colDark = pCol.dark;
-  const colTop = pCol.top;
   const rimCol = isSelected ? pt.selectedRim : pCol.rim;
+
+  const wx = c - 4.5;
+  const wy = r - 4.5;
+  const wz = h * cam.hUnit;
+  const pieceH = 0.48;
+
+  let sides = 5;
+  let rBase = 0.35;
+  let rTop = 0.20;
+  let angleOffset = player === 0 ? Math.PI / 2 : -Math.PI / 2;
+  if (pType === 2) {
+    sides = 3;
+    rBase = 0.37;
+    rTop = 0.17;
+  } else if (pType === 1) {
+    sides = 4;
+    rBase = 0.37;
+    rTop = 0.19;
+    angleOffset = 0;
+  }
 
   ctx.save();
 
   if (isSelected) {
     ctx.beginPath();
-    ctx.ellipse(cx, cy, radius * 1.35, radius * 0.68, 0, 0, Math.PI * 2);
+    const ringPts = 18;
+    for (let i = 0; i < ringPts; i++) {
+      const a = (i * 2 * Math.PI) / ringPts;
+      const ptH = cam.project(wx + 0.45 * Math.cos(a), wy + 0.45 * Math.sin(a), wz + 0.015);
+      if (i === 0) ctx.moveTo(ptH.x, ptH.y);
+      else ctx.lineTo(ptH.x, ptH.y);
+    }
+    ctx.closePath();
     ctx.fillStyle = pt.selectedHaloFill;
     ctx.fill();
     ctx.strokeStyle = pt.selectedRim;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
   }
 
-  if (pType === 2) {
-    const b0 = { x: cx, y: cy + radius * 0.42 };
-    const b1 = { x: cx + radius * 0.85, y: cy - radius * 0.28 };
-    const b2 = { x: cx - radius * 0.85, y: cy - radius * 0.28 };
+  const baseWorld = [];
+  const topWorld = [];
+  const baseProj = [];
+  const topProj = [];
 
-    const ty = cy - cylH;
-    const t0 = { x: cx, y: ty + radius * 0.20 };
-    const t1 = { x: cx + radius * 0.38, y: ty - radius * 0.14 };
-    const t2 = { x: cx - radius * 0.38, y: ty - radius * 0.14 };
+  for (let i = 0; i < sides; i++) {
+    const a = angleOffset + (i * 2 * Math.PI) / sides;
+    const cosA = Math.cos(a);
+    const sinA = Math.sin(a);
+    const bw = { x: wx + rBase * cosA, y: wy + rBase * sinA, z: wz };
+    const tw = { x: wx + rTop * cosA, y: wy + rTop * sinA, z: wz + pieceH };
+    baseWorld.push(bw);
+    topWorld.push(tw);
+    baseProj.push(cam.project(bw.x, bw.y, bw.z));
+    topProj.push(cam.project(tw.x, tw.y, tw.z));
+  }
 
+  // Exact 3D frustum side face culling & smooth directional shading
+  const sideFaces = [];
+  for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    const b0 = baseWorld[i];
+    const b1 = baseWorld[j];
+    const t0 = topWorld[i];
+
+    const v1x = b1.x - b0.x;
+    const v1y = b1.y - b0.y;
+    const v2x = t0.x - b0.x;
+    const v2y = t0.y - b0.y;
+    const v2z = pieceH;
+
+    // Outward normal V1 x V2 (base/top rings wind CCW)
+    const nx = v1y * v2z;
+    const ny = -v1x * v2z;
+    const nz = v1x * v2y - v1y * v2x;
+
+    const mx = (b0.x + b1.x + t0.x + topWorld[j].x) * 0.25;
+    const my = (b0.y + b1.y + t0.y + topWorld[j].y) * 0.25;
+    const mz = wz + pieceH * 0.5;
+
+    const visDot =
+      cam.k > 1e-5
+        ? (cam.eyeX - mx) * nx + (cam.eyeY - my) * ny + (cam.eyeZ - mz) * nz
+        : -(cam.F.x * nx + cam.F.y * ny + cam.F.z * nz);
+
+    if (visDot > 0) {
+      const hLen = Math.hypot(nx, ny) || 1;
+      const shadeT = 0.5 + 0.5 * ((nx / hLen) * LIGHT_DIR_XY.x + (ny / hLen) * LIGHT_DIR_XY.y);
+      const faceDepth = cam.project(mx, my, mz).depth;
+      sideFaces.push({ i, j, shadeT, faceDepth });
+    }
+  }
+
+  sideFaces.sort((a, b) => b.faceDepth - a.faceDepth);
+  for (const face of sideFaces) {
+    const { i, j, shadeT } = face;
     ctx.beginPath();
-    ctx.moveTo(b2.x, b2.y);
-    ctx.lineTo(b0.x, b0.y);
-    ctx.lineTo(t0.x, t0.y);
-    ctx.lineTo(t2.x, t2.y);
+    ctx.moveTo(baseProj[i].x, baseProj[i].y);
+    ctx.lineTo(baseProj[j].x, baseProj[j].y);
+    ctx.lineTo(topProj[j].x, topProj[j].y);
+    ctx.lineTo(topProj[i].x, topProj[i].y);
     ctx.closePath();
-    ctx.fillStyle = colDark;
+    ctx.fillStyle = lerpHexColor(pCol.dark, pCol.lit, shadeT);
     ctx.fill();
-    ctx.strokeStyle = theme.pillarStroke;
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = isHighContrastActive() ? "rgba(0, 0, 0, 0.72)" : theme.pillarStroke;
+    ctx.lineWidth = 0.9;
     ctx.stroke();
+  }
 
+  // Top cap
+  ctx.beginPath();
+  ctx.moveTo(topProj[0].x, topProj[0].y);
+  for (let i = 1; i < sides; i++) {
+    ctx.lineTo(topProj[i].x, topProj[i].y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = pCol.top;
+  ctx.fill();
+  ctx.strokeStyle = rimCol;
+  ctx.lineWidth = isSelected ? 2.2 : 1.2;
+  ctx.stroke();
+
+  if (pType === 1) {
     ctx.beginPath();
-    ctx.moveTo(b0.x, b0.y);
-    ctx.lineTo(b1.x, b1.y);
-    ctx.lineTo(t1.x, t1.y);
-    ctx.lineTo(t0.x, t0.y);
-    ctx.closePath();
-    ctx.fillStyle = colLit;
-    ctx.fill();
-    ctx.strokeStyle = theme.pillarStroke;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(t0.x, t0.y);
-    ctx.lineTo(t1.x, t1.y);
-    ctx.lineTo(t2.x, t2.y);
-    ctx.closePath();
-    ctx.fillStyle = colTop;
-    ctx.fill();
-    ctx.strokeStyle = rimCol;
-    ctx.lineWidth = isSelected ? 2.2 : 1.2;
-    ctx.stroke();
-
-    drawPieceLabel(cx, ty - radius * 0.05, pc.piece_idx, radius);
-  } else if (pType === 1) {
-    const bf = { x: cx, y: cy + radius * 0.44 };
-    const br = { x: cx + radius * 0.85, y: cy };
-    const bl = { x: cx - radius * 0.85, y: cy };
-
-    const ty = cy - cylH;
-    const tl = { x: cx - radius * 0.44, y: ty };
-    const tr = { x: cx + radius * 0.44, y: ty };
-    const tbl = { x: cx - radius * 0.38, y: ty - radius * 0.18 };
-    const tbr = { x: cx + radius * 0.38, y: ty - radius * 0.18 };
-
-    ctx.beginPath();
-    ctx.moveTo(bl.x, bl.y);
-    ctx.lineTo(bf.x, bf.y);
-    ctx.lineTo(tl.x, tl.y);
-    ctx.closePath();
-    ctx.fillStyle = colDark;
-    ctx.fill();
-    ctx.strokeStyle = theme.pillarStroke;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(bf.x, bf.y);
-    ctx.lineTo(br.x, br.y);
-    ctx.lineTo(tr.x, tr.y);
-    ctx.lineTo(tl.x, tl.y);
-    ctx.closePath();
-    ctx.fillStyle = colLit;
-    ctx.fill();
-    ctx.strokeStyle = theme.pillarStroke;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(tl.x, tl.y);
-    ctx.lineTo(tr.x, tr.y);
-    ctx.lineTo(tbr.x, tbr.y);
-    ctx.lineTo(tbl.x, tbl.y);
-    ctx.closePath();
-    ctx.fillStyle = colTop;
-    ctx.fill();
-    ctx.strokeStyle = rimCol;
-    ctx.lineWidth = isSelected ? 2.2 : 1.2;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(tl.x, tl.y);
-    ctx.lineTo(tr.x, tr.y);
+    ctx.moveTo(topProj[0].x, topProj[0].y);
+    ctx.lineTo(topProj[2].x, topProj[2].y);
     ctx.strokeStyle = pt.ridgeColor;
     ctx.lineWidth = 2.0;
     ctx.stroke();
-
-    drawPieceLabel(cx, ty - radius * 0.05, pc.piece_idx, radius);
-  } else {
-    const ty = cy - cylH;
-    const basePts = [];
-    for (let i = 0; i < 5; i++) {
-      const ang = (i * 2 * Math.PI) / 5 + Math.PI / 2;
-      basePts.push({
-        x: cx + radius * 0.82 * Math.cos(ang),
-        y: cy + radius * 0.46 * Math.sin(ang),
-      });
-    }
-    const topPts = [];
-    for (let i = 0; i < 5; i++) {
-      const ang = (i * 2 * Math.PI) / 5 + Math.PI / 2;
-      topPts.push({
-        x: cx + radius * 0.42 * Math.cos(ang),
-        y: ty + radius * 0.24 * Math.sin(ang),
-      });
-    }
-
-    ctx.beginPath();
-    ctx.moveTo(basePts[2].x, basePts[2].y);
-    ctx.lineTo(basePts[1].x, basePts[1].y);
-    ctx.lineTo(topPts[1].x, topPts[1].y);
-    ctx.lineTo(topPts[2].x, topPts[2].y);
-    ctx.closePath();
-    ctx.fillStyle = colDark;
-    ctx.fill();
-    ctx.strokeStyle = theme.pillarStroke;
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(basePts[3].x, basePts[3].y);
-    ctx.lineTo(basePts[2].x, basePts[2].y);
-    ctx.lineTo(topPts[2].x, topPts[2].y);
-    ctx.lineTo(topPts[3].x, topPts[3].y);
-    ctx.closePath();
-    ctx.fillStyle = colDark;
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(basePts[0].x, basePts[0].y);
-    ctx.lineTo(basePts[4].x, basePts[4].y);
-    ctx.lineTo(topPts[4].x, topPts[4].y);
-    ctx.lineTo(topPts[0].x, topPts[0].y);
-    ctx.closePath();
-    ctx.fillStyle = colLit;
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(basePts[1].x, basePts[1].y);
-    ctx.lineTo(basePts[0].x, basePts[0].y);
-    ctx.lineTo(topPts[0].x, topPts[0].y);
-    ctx.lineTo(topPts[1].x, topPts[1].y);
-    ctx.closePath();
-    ctx.fillStyle = colLit;
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(basePts[4].x, basePts[4].y);
-    ctx.lineTo(basePts[3].x, basePts[3].y);
-    ctx.lineTo(topPts[3].x, topPts[3].y);
-    ctx.lineTo(topPts[4].x, topPts[4].y);
-    ctx.closePath();
-    ctx.fillStyle = colBase;
-    ctx.fill();
-    ctx.strokeStyle = theme.pillarStroke;
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.ellipse(cx, ty, radius * 0.48, radius * 0.28, 0, 0, Math.PI * 2);
-    ctx.fillStyle = colTop;
-    ctx.fill();
-    ctx.strokeStyle = rimCol;
-    ctx.lineWidth = isSelected ? 2.2 : 1.2;
-    ctx.stroke();
-
-    drawPieceLabel(cx, ty, pc.piece_idx, radius);
   }
+
+  const topCenterProj = cam.project(wx, wy, wz + pieceH);
+  drawPieceLabel(topCenterProj.x, topCenterProj.y, pc.piece_idx, radius);
 
   ctx.restore();
 }
@@ -2442,6 +3630,7 @@ function drawPieceShape2D(cx, cy, radius, player, pc, isSelected) {
   const pType = pc.type;
   const baseColor = pCol.base;
   const rimColor = pCol.rim;
+  const shapeRotRad = (-cameraYaw * Math.PI) / 180 + (player === 1 && pType !== 1 ? Math.PI : 0);
 
   ctx.save();
 
@@ -2455,12 +3644,16 @@ function drawPieceShape2D(cx, cy, radius, player, pc, isSelected) {
     ctx.stroke();
   }
 
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(shapeRotRad);
+
   if (pType === 2) {
     ctx.beginPath();
     for (let i = 0; i < 3; i++) {
       const ang = (i * 2 * Math.PI) / 3 - Math.PI / 2;
-      const px = cx + radius * 1.05 * Math.cos(ang);
-      const py = cy + radius * 1.05 * Math.sin(ang);
+      const px = radius * 1.05 * Math.cos(ang);
+      const py = radius * 1.05 * Math.sin(ang);
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
     ctx.closePath();
@@ -2472,8 +3665,8 @@ function drawPieceShape2D(cx, cy, radius, player, pc, isSelected) {
 
     for (let i = 0; i < 3; i++) {
       const ang = (i * 2 * Math.PI) / 3 - Math.PI / 2;
-      const px = cx + radius * 0.78 * Math.cos(ang);
-      const py = cy + radius * 0.78 * Math.sin(ang);
+      const px = radius * 0.78 * Math.cos(ang);
+      const py = radius * 0.78 * Math.sin(ang);
       ctx.beginPath();
       ctx.arc(px, py, 2.0, 0, Math.PI * 2);
       ctx.fillStyle = pCol.top;
@@ -2481,10 +3674,10 @@ function drawPieceShape2D(cx, cy, radius, player, pc, isSelected) {
     }
   } else if (pType === 1) {
     ctx.beginPath();
-    ctx.moveTo(cx, cy - radius * 0.98);
-    ctx.lineTo(cx + radius * 0.88, cy);
-    ctx.lineTo(cx, cy + radius * 0.98);
-    ctx.lineTo(cx - radius * 0.88, cy);
+    ctx.moveTo(0, -radius * 0.98);
+    ctx.lineTo(radius * 0.88, 0);
+    ctx.lineTo(0, radius * 0.98);
+    ctx.lineTo(-radius * 0.88, 0);
     ctx.closePath();
     ctx.fillStyle = baseColor;
     ctx.fill();
@@ -2493,8 +3686,8 @@ function drawPieceShape2D(cx, cy, radius, player, pc, isSelected) {
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.moveTo(cx - radius * 0.45, cy);
-    ctx.lineTo(cx + radius * 0.45, cy);
+    ctx.moveTo(-radius * 0.45, 0);
+    ctx.lineTo(radius * 0.45, 0);
     ctx.strokeStyle = pCol.top;
     ctx.lineWidth = 2.0;
     ctx.stroke();
@@ -2502,8 +3695,8 @@ function drawPieceShape2D(cx, cy, radius, player, pc, isSelected) {
     ctx.beginPath();
     for (let i = 0; i < 5; i++) {
       const ang = (i * 2 * Math.PI) / 5 - Math.PI / 2;
-      const px = cx + radius * 0.95 * Math.cos(ang);
-      const py = cy + radius * 0.95 * Math.sin(ang);
+      const px = radius * 0.95 * Math.cos(ang);
+      const py = radius * 0.95 * Math.sin(ang);
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
     ctx.closePath();
@@ -2514,10 +3707,11 @@ function drawPieceShape2D(cx, cy, radius, player, pc, isSelected) {
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 0.28, 0, Math.PI * 2);
+    ctx.arc(0, 0, radius * 0.28, 0, Math.PI * 2);
     ctx.fillStyle = pCol.top;
     ctx.fill();
   }
+  ctx.restore();
 
   ctx.fillStyle = pt.labelFill;
   ctx.font = `800 ${Math.max(10, Math.round(radius * 0.65))}px ${theme.fontSans}`;
@@ -2689,7 +3883,7 @@ function drawFinishPathOverlay(finishPath, player) {
 }
 
 // ---------------------------------------------------------------------------
-// Canvas Mouse Interaction & Zoom/Pan Sliding
+// Canvas Mouse, Touch & Continuous Camera Interaction
 // ---------------------------------------------------------------------------
 function hitTestCanvas(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
@@ -2702,7 +3896,7 @@ function hitTestCanvas(clientX, clientY) {
   const y = (screenY - (H / 2 + panOffsetY)) / zoomLevel + H / 2;
 
   for (const fz of finishZones) {
-    if (pointInPoly(x, y, fz.poly)) {
+    if (fz.isForeground && pointInPoly(x, y, fz.poly)) {
       return { finishZone: fz };
     }
   }
@@ -2711,6 +3905,12 @@ function hitTestCanvas(clientX, clientY) {
     const cell = cellPolygons[i];
     if (pointInPoly(x, y, cell.poly)) {
       return { r: cell.r, c: cell.c };
+    }
+  }
+
+  for (const fz of finishZones) {
+    if (!fz.isForeground && pointInPoly(x, y, fz.poly)) {
+      return { finishZone: fz };
     }
   }
   return null;
@@ -2725,57 +3925,219 @@ canvas.addEventListener("wheel", (e) => {
   setZoom(zoomLevel * factor, focusX, focusY);
 }, { passive: false });
 
+function isPointerOnActivePiece(clientX, clientY) {
+  if (!appState || !appState.pieces) return false;
+  const hit = hitTestCanvas(clientX, clientY);
+  if (!hit || hit.r === undefined) return false;
+  for (let pl = 0; pl < 2; pl++) {
+    const found = appState.pieces[pl].find(
+      (pc) => pc.status === 0 && pc.r === hit.r && pc.c === hit.c
+    );
+    if (found) return true;
+  }
+  return false;
+}
+
 canvas.addEventListener("mousedown", (e) => {
-  const isPanButton = (e.ctrlKey && e.button === 0) || e.button === 1 || (e.altKey && e.button === 0);
-  if (isPanButton) {
-    isPanning = true;
-    hasDraggedPan = false;
-    panStartX = e.clientX;
-    panStartY = e.clientY;
-    panInitialOffsetX = panOffsetX;
-    panInitialOffsetY = panOffsetY;
-    canvas.style.cursor = "grabbing";
-    e.preventDefault();
+  const wantsRotate =
+    (e.ctrlKey && e.button === 0) ||
+    e.button === 2 ||
+    (e.button === 0 && !e.altKey && interactionMode === "rotate");
+  const wantsImmediatePan =
+    !wantsRotate &&
+    ((e.altKey && e.button === 0) ||
+      e.button === 1 ||
+      (e.button === 0 && interactionMode === "pan"));
+  const wantsDeferredPan =
+    !wantsRotate &&
+    !wantsImmediatePan &&
+    e.button === 0 &&
+    interactionMode === "select" &&
+    !isPointerOnActivePiece(e.clientX, e.clientY);
+
+  if (wantsRotate || wantsImmediatePan || wantsDeferredPan) {
+    isDraggingCanvas = true;
+    dragDeferred = wantsDeferredPan;
+    dragMode = wantsRotate ? "rotate" : "pan";
+    dragTriggerButton = e.button;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragLastX = e.clientX;
+    dragLastY = e.clientY;
+    dragDistance = 0;
+    if (!dragDeferred) {
+      if (dragMode === "rotate") stopAutoOrbit();
+      cancelCameraAnimation();
+      canvas.style.cursor = "grabbing";
+      e.preventDefault();
+    }
   }
 });
 
 window.addEventListener("mousemove", (e) => {
-  if (isPanning) {
-    const dx = e.clientX - panStartX;
-    const dy = e.clientY - panStartY;
-    if (Math.hypot(dx, dy) > 2) {
-      hasDraggedPan = true;
+  if (!isDraggingCanvas) return;
+  dragDistance = Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY);
+
+  if (dragDeferred) {
+    if (dragDistance <= 4) return;
+    dragDeferred = false;
+    cancelCameraAnimation();
+    canvas.style.cursor = "grabbing";
+  }
+
+  const dx = e.clientX - dragLastX;
+  const dy = e.clientY - dragLastY;
+  dragLastX = e.clientX;
+  dragLastY = e.clientY;
+
+  if (dragMode === "pan") {
+    panOffsetX += dx;
+    panOffsetY += dy;
+    scheduleDraw();
+  } else if (dragMode === "rotate") {
+    cameraYaw = normalizeYaw(cameraYaw + dx * 0.45);
+    cameraPitch = clamp(cameraPitch + dy * 0.35, MIN_PITCH, MAX_PITCH);
+    if (cameraPitch < 88) {
+      last3DPitch = cameraPitch;
+      last3DYaw = cameraYaw;
+      yawChangedIn2D = false;
+    } else {
+      yawChangedIn2D = true;
     }
-    panOffsetX = panInitialOffsetX + dx;
-    panOffsetY = panInitialOffsetY + dy;
-    drawBoard();
+    syncCameraUi();
+    scheduleDraw();
   }
 });
 
 window.addEventListener("mouseup", (e) => {
-  if (isPanning) {
-    isPanning = false;
-    canvas.style.cursor = e.ctrlKey ? "grab" : "pointer";
+  if (!isDraggingCanvas) return;
+  if (dragDistance > 4 && !dragDeferred) {
+    if (dragTriggerButton === 0) suppressNextClick = true;
+    if (dragTriggerButton === 2) suppressNextContextMenu = true;
   }
+  isDraggingCanvas = false;
+  dragDeferred = false;
+  dragMode = null;
+  dragTriggerButton = -1;
+  canvas.style.cursor = getIdleCanvasCursor(e.ctrlKey);
 });
 
+let activeTouchMode = null; // "single" | "pinch" | null
+let touchStartX = 0;
+let touchStartY = 0;
+let touchLastX = 0;
+let touchLastY = 0;
+let touchMoved = false;
+let pinchLastDist = 0;
+let pinchLastMidX = 0;
+let pinchLastMidY = 0;
+
+canvas.addEventListener("touchstart", (e) => {
+  if (e.touches.length === 1) {
+    cancelCameraAnimation();
+    activeTouchMode = "single";
+    touchStartX = touchLastX = e.touches[0].clientX;
+    touchStartY = touchLastY = e.touches[0].clientY;
+    touchMoved = false;
+  } else if (e.touches.length === 2) {
+    e.preventDefault();
+    cancelCameraAnimation();
+    activeTouchMode = "pinch";
+    touchMoved = true;
+    const t0 = e.touches[0];
+    const t1 = e.touches[1];
+    pinchLastDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    pinchLastMidX = (t0.clientX + t1.clientX) * 0.5;
+    pinchLastMidY = (t0.clientY + t1.clientY) * 0.5;
+  }
+}, { passive: false });
+
+canvas.addEventListener("touchmove", (e) => {
+  if (activeTouchMode === "single" && e.touches.length === 1) {
+    const t = e.touches[0];
+    const dx = t.clientX - touchLastX;
+    const dy = t.clientY - touchLastY;
+    touchLastX = t.clientX;
+    touchLastY = t.clientY;
+    if (Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > 6) {
+      touchMoved = true;
+    }
+    if (touchMoved) {
+      e.preventDefault();
+      if (interactionMode === "pan") {
+        panOffsetX += dx;
+        panOffsetY += dy;
+        scheduleDraw();
+      } else {
+        stopAutoOrbit();
+        cameraYaw = normalizeYaw(cameraYaw + dx * 0.45);
+        cameraPitch = clamp(cameraPitch + dy * 0.35, MIN_PITCH, MAX_PITCH);
+        if (cameraPitch < 88) {
+          last3DPitch = cameraPitch;
+          last3DYaw = cameraYaw;
+          yawChangedIn2D = false;
+        } else {
+          yawChangedIn2D = true;
+        }
+        syncCameraUi();
+        scheduleDraw();
+      }
+    }
+  } else if (activeTouchMode === "pinch" && e.touches.length >= 2) {
+    e.preventDefault();
+    const t0 = e.touches[0];
+    const t1 = e.touches[1];
+    const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    const midX = (t0.clientX + t1.clientX) * 0.5;
+    const midY = (t0.clientY + t1.clientY) * 0.5;
+    panOffsetX += midX - pinchLastMidX;
+    panOffsetY += midY - pinchLastMidY;
+    if (pinchLastDist > 10 && dist > 10) {
+      const rect = canvas.getBoundingClientRect();
+      setZoom(zoomLevel * (dist / pinchLastDist), midX - rect.left, midY - rect.top);
+    } else {
+      scheduleDraw();
+    }
+    pinchLastDist = dist;
+    pinchLastMidX = midX;
+    pinchLastMidY = midY;
+  }
+}, { passive: false });
+
+function handleTouchEndOrCancel(e) {
+  if (e.touches.length === 0) {
+    if (touchMoved) {
+      suppressNextClick = true;
+    }
+    activeTouchMode = null;
+  } else if (e.touches.length === 1) {
+    activeTouchMode = "single";
+    touchLastX = e.touches[0].clientX;
+    touchLastY = e.touches[0].clientY;
+    touchMoved = true;
+  }
+}
+
+canvas.addEventListener("touchend", handleTouchEndOrCancel);
+canvas.addEventListener("touchcancel", handleTouchEndOrCancel);
+
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Control" && !isPanning) {
-    canvas.style.cursor = "grab";
+  if (e.key === "Control" && !isDraggingCanvas) {
+    canvas.style.cursor = getIdleCanvasCursor(true);
   }
 });
 
 window.addEventListener("keyup", (e) => {
-  if (e.key === "Control" && !isPanning) {
-    canvas.style.cursor = "pointer";
+  if (e.key === "Control" && !isDraggingCanvas) {
+    canvas.style.cursor = getIdleCanvasCursor(false);
   }
 });
 
 canvas.addEventListener("dblclick", () => resetZoomPan());
 
 canvas.addEventListener("mousemove", (e) => {
-  if (isPanning) return;
-  canvas.style.cursor = e.ctrlKey ? "grab" : "pointer";
+  if (isDraggingCanvas) return;
+  canvas.style.cursor = getIdleCanvasCursor(e.ctrlKey);
 
   const hit = hitTestCanvas(e.clientX, e.clientY);
   const prevKey = hoveredCell ? `${hoveredCell.r},${hoveredCell.c}` : "";
@@ -2783,19 +4145,24 @@ canvas.addEventListener("mousemove", (e) => {
   hoveredCell = hit;
   if (prevKey !== nextKey) {
     renderHoverInspector();
-    drawBoard();
+    scheduleDraw();
   }
 });
 
 canvas.addEventListener("mouseleave", () => {
-  if (!isPanning) {
+  if (!isDraggingCanvas) {
     hoveredCell = null;
     renderHoverInspector();
-    drawBoard();
+    scheduleDraw();
   }
 });
 
 canvas.addEventListener("contextmenu", (e) => {
+  if (suppressNextContextMenu) {
+    suppressNextContextMenu = false;
+    e.preventDefault();
+    return;
+  }
   if (!appState) return;
   const hit = hitTestCanvas(e.clientX, e.clientY);
   if (hit && hit.r !== undefined) {
@@ -2816,15 +4183,18 @@ canvas.addEventListener("contextmenu", (e) => {
 
 canvas.addEventListener("click", (e) => {
   if (!appState || isBusy) return;
-  if (hasDraggedPan || e.ctrlKey) {
-    hasDraggedPan = false;
+  if (suppressNextClick || e.ctrlKey) {
+    suppressNextClick = false;
+    return;
+  }
+  if (interactionMode !== "select") {
     return;
   }
 
   const hit = hitTestCanvas(e.clientX, e.clientY);
   if (!hit) return;
 
-  if (!appState.done && hit.finishZone && hit.finishZone.action !== null) {
+  if (!appState.done && hit.finishZone && hit.finishZone.action !== null && canLocalUserActInRoom()) {
     executeHumanAction(hit.finishZone.action);
     return;
   }
@@ -2851,7 +4221,7 @@ canvas.addEventListener("click", (e) => {
     }
   }
 
-  if (isTurnSelection && !e.shiftKey) {
+  if (isTurnSelection && !e.shiftKey && canLocalUserActInRoom()) {
     const legalMove = curSelectedInfo.legal_moves.find(
       (m) => m.r === r && m.c === c
     );
@@ -2881,7 +4251,7 @@ canvas.addEventListener("click", (e) => {
     if (forbiddenMove) {
       hoveredCell = { r, c };
       renderHoverInspector();
-      drawBoard();
+      scheduleDraw();
       return;
     }
   }
@@ -2898,11 +4268,202 @@ document.getElementById("zoomInBtn").addEventListener("click", () => zoomIn());
 document.getElementById("zoomOutBtn").addEventListener("click", () => zoomOut());
 document.getElementById("zoomResetBtn").addEventListener("click", () => resetZoomPan());
 
+const modeSelectBtn = document.getElementById("modeSelectBtn");
+const modeRotateBtn = document.getElementById("modeRotateBtn");
+const modePanBtn = document.getElementById("modePanBtn");
+if (modeSelectBtn) modeSelectBtn.addEventListener("click", () => setInteractionMode("select"));
+if (modeRotateBtn) modeRotateBtn.addEventListener("click", () => setInteractionMode("rotate"));
+if (modePanBtn) modePanBtn.addEventListener("click", () => setInteractionMode("pan"));
+
+function closeMobileDrawers() {
+  const left = document.getElementById("leftSidebar");
+  const right = document.getElementById("rightSidebar");
+  const backdrop = document.getElementById("mobileDrawerBackdrop");
+  const lBtn = document.getElementById("toggleLeftDrawerBtn");
+  const rBtn = document.getElementById("toggleRightDrawerBtn");
+  if (left) left.classList.remove("drawer-open");
+  if (right) right.classList.remove("drawer-open");
+  if (backdrop) backdrop.classList.remove("open");
+  if (lBtn) lBtn.classList.remove("active-toggle");
+  if (rBtn) rBtn.classList.remove("active-toggle");
+}
+
+function toggleMobileDrawer(side) {
+  const target = document.getElementById(side === "left" ? "leftSidebar" : "rightSidebar");
+  const wasOpen = Boolean(target && target.classList.contains("drawer-open"));
+  closeMobileDrawers();
+  if (!wasOpen && target) {
+    target.classList.add("drawer-open");
+    const backdrop = document.getElementById("mobileDrawerBackdrop");
+    if (backdrop) backdrop.classList.add("open");
+    const btn = document.getElementById(side === "left" ? "toggleLeftDrawerBtn" : "toggleRightDrawerBtn");
+    if (btn) btn.classList.add("active-toggle");
+  }
+}
+
+const leftDrawerBtn = document.getElementById("toggleLeftDrawerBtn");
+const rightDrawerBtn = document.getElementById("toggleRightDrawerBtn");
+const drawerBackdrop = document.getElementById("mobileDrawerBackdrop");
+if (leftDrawerBtn) leftDrawerBtn.addEventListener("click", () => toggleMobileDrawer("left"));
+if (rightDrawerBtn) rightDrawerBtn.addEventListener("click", () => toggleMobileDrawer("right"));
+if (drawerBackdrop) drawerBackdrop.addEventListener("click", () => closeMobileDrawers());
+
+async function copyTextToClipboard(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function copyFriendInviteLink() {
+  const btn = document.getElementById("copyInviteLinkBtn");
+  const url = getRoomInviteUrl();
+  const ok = await copyTextToClipboard(url);
+  if (ok && btn) {
+    const prev = btn.textContent;
+    btn.textContent = "Copied!";
+    setTimeout(() => {
+      if (btn.textContent === "Copied!") btn.textContent = prev;
+    }, 1800);
+  } else if (!ok) {
+    window.prompt("Share this 1v1 invite link with your friend:", url);
+  }
+}
+
+const createFriendBtn = document.getElementById("createFriendRoomBtn");
+if (createFriendBtn) {
+  createFriendBtn.addEventListener("click", async () => {
+    if (!multiRoomEnabled || isBusy) return;
+    toggleAutoPlay(false);
+    setBusy(true);
+    try {
+      const lStore = typeof localStorage !== "undefined" ? localStorage : null;
+      const sStore = typeof sessionStorage !== "undefined" ? sessionStorage : null;
+      const savedName = safeStorageGet(lStore, "traversal_player_name");
+      const created = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "friend",
+          terrain_mode: document.getElementById("terrainSelect").value,
+          player_name: savedName || "Player 1",
+        }),
+      });
+      if (!created.ok) throw new Error("Failed to create 1v1 room");
+      const data = await created.json();
+      activeRoomId = data.room_id;
+      roomClientToken = data.client_token;
+      const tokKey = `traversal_room_tok_${activeRoomId}`;
+      safeStorageSet(sStore, tokKey, roomClientToken);
+      safeStorageSet(lStore, tokKey, roomClientToken);
+      updateRoomUrlParam(activeRoomId);
+      analyticsData = null;
+      setAnalyticsMode(false);
+      lastObservedPly = data.state ? data.state.ply_count : 0;
+      applyIncomingRoomState(data.state);
+      connectRoomWebSocket();
+      setViewpoint(0, true);
+      await copyFriendInviteLink();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy(false);
+      renderAll();
+    }
+  });
+}
+
+const copyInviteBtn = document.getElementById("copyInviteLinkBtn");
+if (copyInviteBtn) copyInviteBtn.addEventListener("click", copyFriendInviteLink);
+
+const friendSwapBtn = document.getElementById("friendSwapSeatsBtn");
+if (friendSwapBtn) {
+  friendSwapBtn.addEventListener("click", async () => {
+    if (!multiRoomEnabled || !activeRoomId || isBusy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/rooms/${activeRoomId}/swap_seats`, {
+        method: "POST",
+        headers: buildApiHeaders(),
+        body: JSON.stringify({ terrain_mode: document.getElementById("terrainSelect").value }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: "Swap failed" }));
+        throw new Error(err.detail || err.error || "Swap failed");
+      }
+      const nextState = await res.json();
+      lastObservedPly = nextState.ply_count;
+      applyIncomingRoomState(nextState);
+      if (nextState.room && nextState.room.seat === 1) setViewpoint(4, true);
+      else if (nextState.room && nextState.room.seat === 0) setViewpoint(0, true);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy(false);
+      renderAll();
+    }
+  });
+}
+
+const leaveFriendBtn = document.getElementById("leaveFriendRoomBtn");
+if (leaveFriendBtn) {
+  leaveFriendBtn.addEventListener("click", async () => {
+    if (!multiRoomEnabled || isBusy) return;
+    setBusy(true);
+    try {
+      closeRoomWebSocket();
+      updateRoomUrlParam(null);
+      const lStore = typeof localStorage !== "undefined" ? localStorage : null;
+      const sStore = typeof sessionStorage !== "undefined" ? sessionStorage : null;
+      const savedName = safeStorageGet(lStore, "traversal_player_name");
+      const res = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "solo",
+          terrain_mode: document.getElementById("terrainSelect").value,
+          player_name: savedName || "Player",
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to start Solo room");
+      const created = await res.json();
+      activeRoomId = created.room_id;
+      roomClientToken = created.client_token;
+      safeStorageSet(sStore, "traversal_solo_room_id", activeRoomId);
+      safeStorageSet(sStore, "traversal_solo_token", roomClientToken);
+      lastObservedPly = created.state ? created.state.ply_count : 0;
+      applyIncomingRoomState(created.state);
+      connectRoomWebSocket();
+      setViewpoint(1, true);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy(false);
+      renderAll();
+    }
+  });
+}
+
 document.getElementById("newGameBtn").addEventListener("click", async () => {
   toggleAutoPlay(false);
   setBusy(true);
   try {
-    appState = await apiPost("/api/new_game", {
+    const nextState = await apiPost("/api/new_game", {
       terrain_mode: document.getElementById("terrainSelect").value,
       p1_agent: document.getElementById("p1AgentSelect").value,
       p2_agent: document.getElementById("p2AgentSelect").value,
@@ -2910,7 +4471,10 @@ document.getElementById("newGameBtn").addEventListener("click", async () => {
       p2_sims: parseInt(document.getElementById("p2SimsInput").value, 10) || 96,
     });
     analyticsData = null;
-    autoSelectDefaultPiece();
+    lastObservedPly = nextState.ply_count;
+    applyIncomingRoomState(nextState);
+  } catch (err) {
+    alert(err.message);
   } finally {
     setBusy(false);
     renderAll();
@@ -2974,21 +4538,126 @@ document.getElementById("p1SimsInput").addEventListener("change", pushSettingsCh
 document.getElementById("p2SimsInput").addEventListener("change", pushSettingsChange);
 
 function setProjectionMode(mode) {
-  viewMode = mode === "2d" ? "2d" : "3d";
-  document.getElementById("view3dBtn").classList.toggle("active-toggle", viewMode === "3d");
-  document.getElementById("view2dBtn").classList.toggle("active-toggle", viewMode === "2d");
-  document.getElementById("elevationControlBar").style.display = viewMode === "3d" ? "inline-flex" : "none";
-  drawBoard();
+  if (mode === "2d") {
+    if (cameraPitch < 88) {
+      last3DPitch = cameraPitch;
+      last3DYaw = cameraYaw;
+      yawChangedIn2D = false;
+    }
+    const target2DYaw = flipBoard ? 180 : 0;
+    animateCameraTo({ yaw: target2DYaw, pitch: 90, panX: 0, panY: 0, zoom: DEFAULT_ZOOM });
+  } else {
+    const restoreYaw = yawChangedIn2D ? cameraYaw : last3DYaw;
+    const restorePitch = last3DPitch < 85 ? last3DPitch : DEFAULT_PITCH;
+    yawChangedIn2D = false;
+    animateCameraTo({ yaw: restoreYaw, pitch: restorePitch, panX: 0, panY: 0, zoom: DEFAULT_ZOOM });
+  }
 }
 
 document.getElementById("view3dBtn").addEventListener("click", () => setProjectionMode("3d"));
 document.getElementById("view2dBtn").addEventListener("click", () => setProjectionMode("2d"));
 
+const pitchSliderEl = document.getElementById("pitchSlider");
+if (pitchSliderEl) {
+  pitchSliderEl.addEventListener("input", (e) => {
+    cancelCameraAnimation();
+    cameraPitch = clamp(parseFloat(e.target.value) || DEFAULT_PITCH, MIN_PITCH, MAX_PITCH);
+    if (cameraPitch < 88) {
+      last3DPitch = cameraPitch;
+      last3DYaw = cameraYaw;
+      yawChangedIn2D = false;
+    } else {
+      yawChangedIn2D = true;
+    }
+    syncCameraUi();
+    scheduleDraw();
+  });
+}
+
 document.getElementById("viewpointSelect").addEventListener("change", (e) => {
   setViewpoint(parseInt(e.target.value, 10) || 0);
 });
-document.getElementById("rotCcwBtn").addEventListener("click", () => rotateView(-1));
-document.getElementById("rotCwBtn").addEventListener("click", () => rotateView(1));
+
+let holdRotateRaf = null;
+let holdRotateTimer = null;
+let holdRotateActive = false;
+
+function stopContinuousRotate() {
+  if (holdRotateTimer !== null) {
+    clearTimeout(holdRotateTimer);
+    holdRotateTimer = null;
+  }
+  if (holdRotateRaf !== null) {
+    cancelAnimationFrame(holdRotateRaf);
+    holdRotateRaf = null;
+  }
+  const wasSpinning = holdRotateActive;
+  holdRotateActive = false;
+  return wasSpinning;
+}
+
+function bindContinuousRotateButton(btnId, dir) {
+  const btn = document.getElementById(btnId);
+  if (!btn) return;
+  let handledByPointer = false;
+
+  btn.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    handledByPointer = true;
+    stopAutoOrbit();
+    stopContinuousRotate();
+    cancelCameraAnimation();
+    holdRotateTimer = setTimeout(() => {
+      holdRotateTimer = null;
+      holdRotateActive = true;
+      let prevTime = performance.now();
+      function spin(now) {
+        if (!holdRotateActive) return;
+        const dt = Math.min(0.05, (now - prevTime) / 1000);
+        prevTime = now;
+        cameraYaw = normalizeYaw(cameraYaw + dir * 80 * dt);
+        if (viewMode === "2d") yawChangedIn2D = true;
+        else last3DYaw = cameraYaw;
+        syncCameraUi();
+        drawBoard();
+        holdRotateRaf = requestAnimationFrame(spin);
+      }
+      holdRotateRaf = requestAnimationFrame(spin);
+    }, 160);
+  });
+
+  const finishPointer = () => {
+    const wasSpinning = stopContinuousRotate();
+    if (handledByPointer && !wasSpinning) {
+      rotateView(dir);
+    }
+    handledByPointer = false;
+  };
+
+  btn.addEventListener("pointerup", finishPointer);
+  btn.addEventListener("pointercancel", () => {
+    stopContinuousRotate();
+    handledByPointer = false;
+  });
+  btn.addEventListener("pointerleave", () => {
+    if (holdRotateActive) stopContinuousRotate();
+    if (holdRotateTimer !== null) {
+      clearTimeout(holdRotateTimer);
+      holdRotateTimer = null;
+    }
+    handledByPointer = false;
+  });
+  btn.addEventListener("click", (e) => {
+    if (e.detail === 0) rotateView(dir);
+  });
+}
+
+bindContinuousRotateButton("rotCcwBtn", -1);
+bindContinuousRotateButton("rotCwBtn", 1);
+const autoOrbitBtnEl = document.getElementById("autoOrbitBtn");
+if (autoOrbitBtnEl) autoOrbitBtnEl.addEventListener("click", toggleAutoOrbit);
+const recordVideoBtnEl = document.getElementById("recordVideoBtn");
+if (recordVideoBtnEl) recordVideoBtnEl.addEventListener("click", toggleVideoRecording);
 document.getElementById("flipBoardBtn").addEventListener("click", () => rotateView(4));
 
 document.querySelectorAll(".compass-btn").forEach((btn) => {
@@ -3070,10 +4739,12 @@ async function stepTimelineForward() {
 }
 
 async function runAnalyzeHint() {
-  if (isBusy || !appState || appState.done) return;
+  if (isBusy || !appState || appState.done || (isFriendMode() && !appState.done)) return;
   try {
     setBusy(true);
     appState = await apiPost("/api/analyze", {});
+  } catch (err) {
+    alert(err.message);
   } finally {
     setBusy(false);
     renderAll();
@@ -3082,7 +4753,7 @@ async function runAnalyzeHint() {
 
 function toggleSoundMute() {
   soundEnabled = !soundEnabled;
-  localStorage.setItem("traversal_sound_enabled", soundEnabled ? "1" : "0");
+  safeStorageSet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_sound_enabled", soundEnabled ? "1" : "0");
   updateSoundButtonState();
   if (soundEnabled) {
     playChessMoveSound({ captured: false });
@@ -3116,6 +4787,7 @@ function handleGlobalKeydown(e) {
       target.isContentEditable);
 
   if (e.key === "Escape") {
+    closeMobileDrawers();
     const scModal = document.getElementById("shortcutsModal");
     if (scModal && scModal.classList.contains("open")) {
       closeShortcutsModal();
@@ -3154,7 +4826,13 @@ function handleGlobalKeydown(e) {
   const key = e.key;
   const lower = key.toLowerCase();
 
-  if (key === "ArrowLeft") {
+  if (key === "1") {
+    setInteractionMode("select");
+  } else if (key === "2") {
+    setInteractionMode("rotate");
+  } else if (key === "3") {
+    setInteractionMode("pan");
+  } else if (key === "ArrowLeft") {
     e.preventDefault();
     stepTimelineBackward();
   } else if (key === "ArrowRight") {
@@ -3170,10 +4848,16 @@ function handleGlobalKeydown(e) {
     rotateView(-1);
   } else if (lower === "e" || key === "]") {
     rotateView(1);
+  } else if (lower === "o") {
+    toggleAutoOrbit();
+  } else if (lower === "c") {
+    toggleVideoRecording();
   } else if (lower === "f") {
     rotateView(4);
   } else if (lower === "v") {
     setProjectionMode(viewMode === "3d" ? "2d" : "3d");
+  } else if (lower === "t") {
+    toggleHighContrastTerrain();
   } else if (lower === "r") {
     resetZoomPan();
   } else if (lower === "p") {
@@ -3190,6 +4874,8 @@ function handleGlobalKeydown(e) {
     runAnalyzeHint();
   } else if (lower === "m") {
     toggleSoundMute();
+  } else if (lower === "i") {
+    toggleFpsCounter();
   } else if (lower === "k") {
     e.preventDefault();
     setShortcutHintsVisible(!showShortcutHints);
@@ -3203,6 +4889,7 @@ window.addEventListener("keydown", handleGlobalKeydown);
 // ---------------------------------------------------------------------------
 async function toggleSimulationMode() {
   if (!appState || isBusy) return;
+  if (isFriendMode() && !appState.done) return;
   const sim = appState.simulation_mode;
   if (sim && sim.active) {
     if (confirm("Exit Simulation Mode and discard simulated moves? Click OK to discard, or Cancel to stay in simulation.")) {
@@ -3285,15 +4972,25 @@ document.getElementById("toggleArrowsBtn").addEventListener("click", () => {
   drawBoard();
 });
 
+const highContrastBtn = document.getElementById("toggleHighContrastBtn");
+if (highContrastBtn) {
+  highContrastBtn.addEventListener("click", toggleHighContrastTerrain);
+}
+
 const soundBtn = document.getElementById("toggleSoundBtn");
 if (soundBtn) {
   soundBtn.addEventListener("click", toggleSoundMute);
   updateSoundButtonState();
 }
 
+const fpsBtn = document.getElementById("toggleFpsBtn");
+if (fpsBtn) {
+  fpsBtn.addEventListener("click", toggleFpsCounter);
+}
+
 document.getElementById("elevScaleSlider").addEventListener("input", (e) => {
   elevScale = parseInt(e.target.value, 10) || 12;
-  drawBoard();
+  scheduleDraw();
 });
 
 document.getElementById("analyzeBtn").addEventListener("click", runAnalyzeHint);
@@ -3305,7 +5002,8 @@ document.getElementById("jumpEndBtn").addEventListener("click", jumpToEnd);
 document.getElementById("autoPlayBtn").addEventListener("click", () => toggleAutoPlay());
 
 window.addEventListener("resize", () => {
-  drawBoard();
+  invalidateCanvasSize();
+  scheduleDraw();
 });
 
 // Shortcuts Controls
@@ -3341,6 +5039,7 @@ if (modalHintsToggle) {
 const canvasViewportEl = document.getElementById("canvasViewport");
 if (canvasViewportEl && typeof ResizeObserver !== "undefined") {
   new ResizeObserver(() => {
+    invalidateCanvasSize();
     drawBoard();
   }).observe(canvasViewportEl);
 }
@@ -3375,9 +5074,9 @@ function initImportSystem() {
   const curlBadge = document.getElementById("importCurlBadge");
   const cookieWarning = document.getElementById("importCookieWarning");
 
-  const savedUrl = localStorage.getItem("traversal_last_import_url");
+  const savedUrl = safeStorageGet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_last_import_url");
   if (savedUrl && urlInput) urlInput.value = savedUrl;
-  const savedCookie = localStorage.getItem("traversal_import_cookie");
+  const savedCookie = safeStorageGet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_import_cookie");
   if (savedCookie && cookieInput) cookieInput.value = savedCookie;
 
   function checkUrlInput() {
@@ -3442,8 +5141,8 @@ function initImportSystem() {
       return;
     }
 
-    if (url) localStorage.setItem("traversal_last_import_url", url);
-    if (cookie) localStorage.setItem("traversal_import_cookie", cookie);
+    if (url) safeStorageSet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_last_import_url", url);
+    if (cookie) safeStorageSet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_import_cookie", cookie);
 
     showStatus("Fetching and importing online game...", "info");
     fullGameBtn.disabled = true;
@@ -3603,7 +5302,7 @@ async function saveHumanPlayerName() {
   if (!nameInput) return;
   const newName = nameInput.value.trim() || "Guillaume";
   nameInput.value = newName;
-  localStorage.setItem("traversal_player_name", newName);
+  safeStorageSet(typeof localStorage !== "undefined" ? localStorage : null, "traversal_player_name", newName);
 
   try {
     appState = await apiPost("/api/elo/player_name", { name: newName });
@@ -4263,7 +5962,9 @@ function isAnalyticsStale() {
 }
 
 async function setAnalyticsMode(active) {
+  if (active && isFriendMode() && !appState.done) return;
   analyticsActive = !!active;
+  updateHighContrastUi();
   const gameBtn = document.getElementById("viewModeGameBtn");
   const analBtn = document.getElementById("viewModeAnalyticsBtn");
   const ribbon = document.getElementById("analyticsRibbon");
@@ -4381,5 +6082,11 @@ function initAnalyticsSystem() {
 // ---------------------------------------------------------------------------
 setShortcutHintsVisible(showShortcutHints);
 renderShortcutsModalContent();
+setInteractionMode("select");
+syncCameraUi();
+updateAutoOrbitButtonUi();
+updateRecordButtonUi();
+setFpsCounterVisible(showFpsCounter);
+updateHighContrastUi();
 initAnalyticsSystem();
 fetchInitialState();
