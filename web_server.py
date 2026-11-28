@@ -941,7 +941,11 @@ def create_app(
             await broadcast_room(manager, room, event_type="presence")
 
             while True:
-                msg = await websocket.receive_json()
+                try:
+                    msg = await asyncio.wait_for(websocket.receive_json(), timeout=20.0)
+                except asyncio.TimeoutError:
+                    await websocket.send_json({"type": "ping"})
+                    continue
                 room.touch()
                 if isinstance(msg, dict) and msg.get("type") == "ping":
                     await websocket.send_json({"type": "pong"})

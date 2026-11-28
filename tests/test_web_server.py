@@ -277,6 +277,11 @@ def test_friend_1v1_flow_turn_guards_and_websocket_sync(live_web_server):
             assert init1["state"]["room"]["seat"] == 0
             assert init2["state"]["room"]["seat"] == 1
 
+            # Ping/pong keepalive responds cleanly
+            await ws1.send(json.dumps({"type": "ping"}))
+            pong1 = await _recv_until(ws1, lambda m: m.get("type") == "pong")
+            assert pong1["type"] == "pong"
+
             # P1 submits move over HTTP; P2 receives ply 1 over WebSocket
             st_m, _ = await asyncio.to_thread(
                 _http_req,

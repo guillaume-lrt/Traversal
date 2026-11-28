@@ -369,11 +369,21 @@ let roomClientToken = null;
 let roomWs = null;
 let roomWsPingTimer = null;
 let roomWsReconnectTimer = null;
+let roomWsBannerTimer = null;
 let roomWsBackoffMs = 1000;
 let roomWsClosingIntentionally = false;
+let roomWsGen = 0;
 let lastObservedPly = -1;
 
+function clearConnectionBannerTimer() {
+  if (roomWsBannerTimer) {
+    clearTimeout(roomWsBannerTimer);
+    roomWsBannerTimer = null;
+  }
+}
+
 function setConnectionBanner(visible, text = "Connecting to server...") {
+  clearConnectionBannerTimer();
   const el = document.getElementById("connectionBanner");
   const txt = document.getElementById("connectionBannerText");
   if (!el) return;
@@ -440,6 +450,7 @@ function updateRoomUrlParam(roomId) {
 
 function closeRoomWebSocket() {
   roomWsClosingIntentionally = true;
+  roomWsGen++;
   if (roomWsPingTimer) {
     clearInterval(roomWsPingTimer);
     roomWsPingTimer = null;
@@ -448,11 +459,17 @@ function closeRoomWebSocket() {
     clearTimeout(roomWsReconnectTimer);
     roomWsReconnectTimer = null;
   }
+  clearConnectionBannerTimer();
   if (roomWs) {
-    try {
-      roomWs.close();
-    } catch (_) {}
+    const oldWs = roomWs;
     roomWs = null;
+    try {
+      oldWs.onopen = null;
+      oldWs.onmessage = null;
+      oldWs.onclose = null;
+      oldWs.onerror = null;
+      oldWs.close();
+    } catch (_) {}
   }
 }
 
@@ -477,6 +494,7 @@ function connectRoomWebSocket() {
   if (!multiRoomEnabled || !activeRoomId || typeof WebSocket === "undefined") return;
   closeRoomWebSocket();
   roomWsClosingIntentionally = false;
+  const myGen = ++roomWsGen;
 
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   const tokQ = roomClientToken ? `?token=${encodeURIComponent(roomClientToken)}` : "";
@@ -486,22 +504,28 @@ function connectRoomWebSocket() {
   roomWs = ws;
 
   ws.onopen = () => {
+    if (myGen !== roomWsGen || roomWs !== ws) return;
     roomWsBackoffMs = 1000;
     setConnectionBanner(false);
     if (roomWsPingTimer) clearInterval(roomWsPingTimer);
     roomWsPingTimer = setInterval(() => {
-      if (roomWs && roomWs.readyState === WebSocket.OPEN) {
+      if (myGen === roomWsGen && roomWs === ws && ws.readyState === WebSocket.OPEN) {
         try {
-          roomWs.send(JSON.stringify({ type: "ping" }));
+          ws.send(JSON.stringify({ type: "ping" }));
         } catch (_) {}
       }
-    }, 25000);
+    }, 15000);
   };
 
   ws.onmessage = (event) => {
+    if (myGen !== roomWsGen || roomWs !== ws) return;
     try {
       const msg = JSON.parse(event.data);
-      if (msg.type === "state" && msg.state) {
+      if (msg.type === "ping") {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "pong" }));
+        }
+      } else if (msg.type === "state" && msg.state) {
         applyIncomingRoomState(msg.state);
       } else if (msg.type === "presence" && msg.room && appState) {
         appState.room = { ...(appState.room || {}), ...msg.room };
@@ -511,19 +535,55 @@ function connectRoomWebSocket() {
     } catch (_) {}
   };
 
-  ws.onclose = () => {
+  ws.onerror = () => {
+    if (myGen !== roomWsGen || roomWs !== ws) return;
+  };
+
+  ws.onclose = (event) => {
+    if (myGen !== roomWsGen || roomWs !== ws) return;
+    roomWs = null;
     if (roomWsPingTimer) {
       clearInterval(roomWsPingTimer);
       roomWsPingTimer = null;
     }
     if (roomWsClosingIntentionally) return;
-    setConnectionBanner(true, "Connection lost — reconnecting to room...");
+    if (event && event.code === 4404) {
+      setConnectionBanner(true, "Room expired or not found — start a new match or 1v1 room.");
+      return;
+    }
+    clearConnectionBannerTimer();
+    roomWsBannerTimer = setTimeout(() => {
+      if (!roomWsClosingIntentionally && (!roomWs || roomWs.readyState !== WebSocket.OPEN)) {
+        setConnectionBanner(true, "Connection lost — reconnecting to room...");
+      }
+    }, 1200);
     const wait = roomWsBackoffMs;
     roomWsBackoffMs = Math.min(8000, roomWsBackoffMs * 2);
     roomWsReconnectTimer = setTimeout(() => {
-      connectRoomWebSocket();
+      if (myGen === roomWsGen && !roomWsClosingIntentionally) {
+        connectRoomWebSocket();
+      }
     }, wait);
   };
+}
+
+function reconnectRoomWebSocketIfNeeded() {
+  if (!multiRoomEnabled || !activeRoomId || roomWsClosingIntentionally) return;
+  if (!roomWs || roomWs.readyState === WebSocket.CLOSED) {
+    roomWsBackoffMs = 1000;
+    connectRoomWebSocket();
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", reconnectRoomWebSocketIfNeeded);
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      reconnectRoomWebSocketIfNeeded();
+    }
+  });
 }
 
 function applyOnlineModeUi(cfg) {
