@@ -371,6 +371,26 @@
           </div>
         </div>
 
+        <!-- Contextual Analysis Branch Banner (Game Review / Variation Exploration) -->
+        <div id="analysisBranchBanner" class="analysis-branch-banner">
+          <div class="branch-banner-info">
+            <div class="branch-banner-title-row">
+              <span class="branch-banner-title">Analysis Branch</span>
+              <span class="badge">Variation</span>
+            </div>
+            <div class="branch-banner-meta">
+              Branched from Game Ply <strong id="branchAnchorPly">0</strong> (<span id="branchMovesCount">0</span> tested moves &middot; Game Replay saved)
+            </div>
+          </div>
+          <div class="branch-banner-actions">
+            <button id="branchAiMoveBtn" title="Have AlphaZero v8 Best play the next move in this analysis branch">AI Reply (v8)</button>
+            <button id="branchAnalyzeBtn" title="Analyze the current analysis branch position">Analyze</button>
+            <button id="branchUndoBtn" title="Step back one move in this analysis branch">Step Back</button>
+            <button id="branchReturnMainlineBtn" class="btn-primary" title="Return to the saved Game Replay at the branch anchor">Back to Game</button>
+            <button id="branchDeleteBtn" class="btn-danger" title="Delete this analysis branch">Delete</button>
+          </div>
+        </div>
+
       </div>
 
       <!-- Clean Bottom Instrument Dock -->
@@ -588,9 +608,14 @@
               <div id="winCurveTooltip" class="win-curve-tooltip" style="display:none;"></div>
             </div>
             <div id="reviewMoveCoach" class="review-coach-box"></div>
-            <button id="reviewShowBestBtn" class="btn-subtle review-best-btn" style="display:none;">
-              See Best Move on Board
-            </button>
+            <div class="review-coach-actions">
+              <button id="reviewShowBestBtn" class="btn-subtle review-best-btn" style="display:none;">
+                See Arrow
+              </button>
+              <button id="reviewTestBestBtn" class="btn-subtle review-best-btn" style="display:none;" title="Test the recommended best move in a separate analysis branch">
+                Test Best Line
+              </button>
+            </div>
             <div id="reviewBreakdownGrid" class="review-breakdown-table"></div>
           </div>
         </div>
@@ -630,8 +655,12 @@
       <!-- Spectator Auto-Play & Step-by-Step History Scrubber -->
       <div class="card card-grow" id="replayCard">
         <div class="section-header-row">
-          <span class="section-title">Replay Scrubber</span>
+          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+            <span class="section-title">Game Replay</span>
+            <span id="replayModeBadge" class="replay-mode-badge">Mainline</span>
+          </div>
           <div class="dock-group">
+            <button type="button" id="clearBranchesBtn" class="btn-subtle" style="display:none; padding:2px 6px; font-size:10.5px;" title="Remove all tested analysis branches (keeps actual game moves)">Clear Branches</button>
             <span class="dock-label">Speed</span>
             <select id="autoSpeedSelect" style="padding:2px 6px; font-size:11px;">
               <option value="200">Fast (0.2s)</option>

@@ -82,6 +82,10 @@ def test_obsidian_index_routes_serve_html(live_visualizer_server):
         assert 'id="gameReviewCard"' in body
         assert 'id="winCurveCanvas"' in body
         assert 'id="stageClockStrip"' in body
+        assert 'id="analysisBranchBanner"' in body
+        assert 'id="replayModeBadge"' in body
+        assert 'id="clearBranchesBtn"' in body
+        assert 'id="reviewTestBestBtn"' in body
         assert "atelier.css" not in body
         assert "topograph.css" not in body
         assert "ui-switcher" not in body

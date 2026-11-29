@@ -304,3 +304,75 @@ class TestFullGameReview:
         # Cached on repeat call
         review_cached = session.analyze_full_game(num_sims=8)
         assert review_cached is review
+
+
+class TestAnalysisBranchesDuringReview:
+    def test_branches_preserve_mainline_replay_and_review_cache(self, tmp_path):
+        ckpt_dir = tmp_path / "ckpts"
+        m = TraversalDualStemNet(value_head_type="gap", encoder_version="v2")
+        dst = ckpt_dir / "train_v8" / "best.pt"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"model_state_dict": m.state_dict(), "model_config": m.get_config(), "iteration": 555}, dst)
+
+        session = VisualizerSession(
+            checkpoint_dir=str(ckpt_dir),
+            elo_db=EloDatabase(db_path=str(tmp_path / "elo.json")),
+            device="cpu",
+        )
+        st = session.new_game(terrain_mode="flat", p1_agent="human", p2_agent="human")
+        played_actions = []
+        for _ in range(4):
+            p = st["current_player"]
+            act = next(mv["action"] for pc in st["inspector"]["players_pieces"][p] for mv in pc["legal_moves"] if mv["action"] is not None)
+            played_actions.append(act)
+            st = session.apply_human_move(act)
+
+        review_before = session.analyze_full_game(num_sims=8)
+        main_move_log_before = [dict(x) for x in st["move_log"]]
+
+        # Jump to ply 1 and play an alternative move by the user -> creates a branch without touching mainline
+        j1 = session.jump_to_ply(1)
+        alt_moves = [mv["action"] for pc in j1["inspector"]["players_pieces"][1] for mv in pc["legal_moves"] if mv["action"] is not None and mv["action"] != played_actions[1]]
+        assert len(alt_moves) > 0
+        b1 = session.apply_branch_move(alt_moves[0], source="user")
+
+        assert b1["branch"]["active"] is True
+        assert b1["branch"]["anchor_ply"] == 1
+        assert b1["branch"]["branch_cursor"] == 1
+        assert b1["max_cursor"] == 4
+        assert [x["action"] for x in b1["move_log"]] == [x["action"] for x in main_move_log_before]
+        assert session.analyze_full_game(num_sims=8) is review_before
+
+        # Step AI reviewer inside the branch (uses train_v8/best.pt)
+        b1_ai = session.step_branch_ai_move(num_sims=8)
+        assert b1_ai["branch"]["active"] is True
+        assert b1_ai["branch"]["branch_cursor"] == 2
+        assert b1_ai["branch"]["branches"][0]["moves"][1]["source"] == "ai"
+        assert "AlphaZero v8 Best" in b1_ai["branch"]["branches"][0]["moves"][1]["model_label"]
+        assert b1_ai["max_cursor"] == 4
+
+        # Analyze inside the branch without overwriting mainline analysis at ply 1
+        main_an_before = session.history[1][2]
+        b1_an = session.analyze_current_state(num_sims=8)
+        assert b1_an["analysis"] is not None
+        assert session.history[1][2] is main_an_before
+
+        # Diverge mid-branch (from step 1) -> creates a sibling branch while keeping branch 1 intact
+        b1_step1 = session.select_branch(b1_ai["branch"]["active_branch_id"], branch_cursor=1)
+        p0_alts = [mv["action"] for pc in b1_step1["inspector"]["players_pieces"][0] for mv in pc["legal_moves"] if mv["action"] is not None and mv["action"] != b1_ai["branch"]["branches"][0]["moves"][1]["action"]]
+        assert len(p0_alts) > 0
+        b2 = session.apply_branch_move(p0_alts[0], source="user")
+        assert len(b2["branch"]["branches"]) == 2
+        assert b2["branch"]["active_branch_id"] != b1_ai["branch"]["active_branch_id"]
+        assert len(b2["branch"]["branches"][0]["moves"]) == 2
+
+        # Jump back to mainline and verify branch stays saved in replay tree
+        main_st = session.jump_to_ply(4)
+        assert main_st["branch"]["active"] is False
+        assert len(main_st["branch"]["branches"]) == 2
+        assert main_st["cursor"] == 4
+        assert main_st["max_cursor"] == 4
+
+        # Delete first branch only
+        after_del = session.delete_branch(b1_ai["branch"]["branches"][0]["id"])
+        assert len(after_del["branch"]["branches"]) == 1

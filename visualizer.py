@@ -1010,6 +1010,7 @@ class VisualizerSession:
         shared_model_cache: Optional[Dict[str, Tuple[float, TraversalDualStemNet, Dict[str, Any]]]] = None,
         shared_cache_lock: Optional[threading.RLock] = None,
         max_sims: Optional[int] = None,
+        auto_new_game: bool = True,
     ) -> None:
         self.lock = threading.RLock()
         self.checkpoint_dir = checkpoint_dir
@@ -1080,13 +1081,20 @@ class VisualizerSession:
         self.game_review_cache: Optional[Dict[str, Any]] = None
         self.game_review_cache_key: Optional[Tuple[Any, ...]] = None
 
-        self.new_game(
-            terrain_mode="random",
-            p1_agent="human",
-            p2_agent=self._default_ai_agent(),
-            p1_sims=96,
-            p2_sims=96,
-        )
+        # Separate Post-Game / Review Analysis Branches (never overwrite mainline replay)
+        self.analysis_branches: List[Dict[str, Any]] = []
+        self.active_branch_id: Optional[str] = None
+        self.active_branch_cursor: int = 0
+        self._branch_seq: int = 0
+
+        if auto_new_game:
+            self.new_game(
+                terrain_mode="random",
+                p1_agent="human",
+                p2_agent=self._default_ai_agent(),
+                p1_sims=96,
+                p2_sims=96,
+            )
 
     def _discover_checkpoint_relpaths(self) -> List[str]:
         with self.lock:
@@ -1641,6 +1649,7 @@ class VisualizerSession:
             self.saved_sim_clock = None
             self.game_review_cache = None
             self.game_review_cache_key = None
+            self._clear_analysis_branches()
             self._reset_clock(time_control=time_control)
             return self._serialize_current_state()
 
@@ -1662,15 +1671,289 @@ class VisualizerSession:
                 self.p2_sims = max(1, min(self.max_sims, int(p2_sims)))
             return self._serialize_current_state()
 
+    def _clear_analysis_branches(self) -> None:
+        self.analysis_branches = []
+        self.active_branch_id = None
+        self.active_branch_cursor = 0
+        self._branch_seq = 0
+
+    def _find_branch(self, branch_id: Optional[str]) -> Optional[Dict[str, Any]]:
+        if not branch_id:
+            return None
+        for br in self.analysis_branches:
+            if br["id"] == branch_id:
+                return br
+        return None
+
+    def _get_active_branch(self) -> Optional[Dict[str, Any]]:
+        br = self._find_branch(self.active_branch_id)
+        if br is not None and 1 <= self.active_branch_cursor <= len(br["steps"]):
+            return br
+        return None
+
+    def _get_active_entry(
+        self,
+    ) -> Tuple[TraversalGame, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        br = self._get_active_branch()
+        if br is not None:
+            return br["steps"][self.active_branch_cursor - 1]
+        return self.history[self.cursor]
+
+    def _set_active_entry_analysis(self, analysis: Dict[str, Any]) -> None:
+        br = self._get_active_branch()
+        if br is not None:
+            g, m, _ = br["steps"][self.active_branch_cursor - 1]
+            br["steps"][self.active_branch_cursor - 1] = (g, m, analysis)
+        else:
+            g, m, _ = self.history[self.cursor]
+            self.history[self.cursor] = (g, m, analysis)
+
     def jump_to_ply(self, target_cursor: int) -> Dict[str, Any]:
         with self.lock:
+            self.active_branch_id = None
+            self.active_branch_cursor = 0
             self.cursor = max(0, min(len(self.history) - 1, int(target_cursor)))
+            return self._serialize_current_state()
+
+    def apply_branch_move(
+        self,
+        action: int,
+        source: str = "user",
+        anchor_ply: Optional[int] = None,
+        branch_id: Optional[str] = None,
+        branch_cursor: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Plays an exploratory analysis move into a separate Analysis Branch without
+        modifying the saved mainline replay (`self.history`) or invalidating Game Review.
+        """
+        with self.lock:
+            norm_source = str(source or "user").strip().lower()
+            if norm_source not in ("user", "ai", "ai_best"):
+                norm_source = "user"
+
+            target_branch = self._find_branch(branch_id) if branch_id is not None else (
+                self._get_active_branch() if anchor_ply is None else None
+            )
+
+            if target_branch is not None:
+                cur_idx = (
+                    int(branch_cursor)
+                    if branch_cursor is not None
+                    else int(self.active_branch_cursor)
+                )
+                cur_idx = max(0, min(len(target_branch["steps"]), cur_idx))
+                anchor = int(target_branch["anchor_ply"])
+                parent_game = (
+                    self.history[anchor][0]
+                    if cur_idx == 0
+                    else target_branch["steps"][cur_idx - 1][0]
+                )
+                if parent_game.done:
+                    raise ValueError("Branch position is already finished.")
+
+                # Reuse identical next step if user/AI repeats the already-explored move
+                if cur_idx < len(target_branch["steps"]):
+                    existing_action = int(target_branch["steps"][cur_idx][1]["action"])
+                    if existing_action == int(action):
+                        self.active_branch_id = target_branch["id"]
+                        self.active_branch_cursor = cur_idx + 1
+                        self.cursor = anchor
+                        return self._serialize_current_state()
+
+                next_game = parent_game.clone()
+                move_desc = self._describe_move(next_game, int(action))
+                move_desc["source"] = norm_source
+                move_desc["branch_ply"] = cur_idx + 1
+                move_desc["short_text"] = _format_short_move(move_desc)
+                next_game.step(int(action))
+
+                if cur_idx == len(target_branch["steps"]):
+                    target_branch["steps"].append((next_game, move_desc, None))
+                    self.active_branch_id = target_branch["id"]
+                    self.active_branch_cursor = len(target_branch["steps"])
+                    self.cursor = anchor
+                else:
+                    # Diverging mid-branch creates a sibling branch while keeping the original intact
+                    self._branch_seq += 1
+                    new_id = f"branch_{self._branch_seq}"
+                    cloned_prefix = [
+                        (
+                            g_i.clone(),
+                            dict(m_i) if m_i else None,
+                            dict(a_i) if a_i else None,
+                        )
+                        for (g_i, m_i, a_i) in target_branch["steps"][:cur_idx]
+                    ]
+                    cloned_prefix.append((next_game, move_desc, None))
+                    new_branch = {
+                        "id": new_id,
+                        "anchor_ply": anchor,
+                        "steps": cloned_prefix,
+                    }
+                    self.analysis_branches.append(new_branch)
+                    self.active_branch_id = new_id
+                    self.active_branch_cursor = len(cloned_prefix)
+                    self.cursor = anchor
+            else:
+                base_ply = max(
+                    0,
+                    min(
+                        len(self.history) - 1,
+                        int(self.cursor if anchor_ply is None else anchor_ply),
+                    ),
+                )
+                parent_game = self.history[base_ply][0]
+                if parent_game.done:
+                    raise ValueError("Cannot branch from a finished position.")
+
+                # Reuse an existing branch rooted at `base_ply` with the same first move
+                for existing in self.analysis_branches:
+                    if (
+                        int(existing["anchor_ply"]) == base_ply
+                        and len(existing["steps"]) >= 1
+                        and int(existing["steps"][0][1]["action"]) == int(action)
+                    ):
+                        self.active_branch_id = existing["id"]
+                        self.active_branch_cursor = 1
+                        self.cursor = base_ply
+                        return self._serialize_current_state()
+
+                next_game = parent_game.clone()
+                move_desc = self._describe_move(next_game, int(action))
+                move_desc["source"] = norm_source
+                move_desc["branch_ply"] = 1
+                move_desc["short_text"] = _format_short_move(move_desc)
+                next_game.step(int(action))
+
+                self._branch_seq += 1
+                new_id = f"branch_{self._branch_seq}"
+                new_branch = {
+                    "id": new_id,
+                    "anchor_ply": base_ply,
+                    "steps": [(next_game, move_desc, None)],
+                }
+                self.analysis_branches.append(new_branch)
+                self.active_branch_id = new_id
+                self.active_branch_cursor = 1
+                self.cursor = base_ply
+
+            while len(self.analysis_branches) > 20:
+                victim_idx = next(
+                    (idx for idx, b in enumerate(self.analysis_branches) if b["id"] != self.active_branch_id),
+                    0,
+                )
+                self.analysis_branches.pop(victim_idx)
+
+            return self._serialize_current_state()
+
+    def step_branch_ai_move(
+        self,
+        ckpt_name: Optional[str] = None,
+        num_sims: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Has the strongest AlphaZero reviewer play a move into an Analysis Branch
+        without touching the mainline Game Replay.
+        """
+        with self.lock:
+            game_before, _, existing_an = self._get_active_entry()
+            if game_before.done:
+                return self._serialize_current_state()
+
+            selected = (
+                ckpt_name
+                if (ckpt_name and ckpt_name not in ("human", "heuristic"))
+                else self._resolve_best_analysis_model()
+            )
+            default_sims = 64 if self.device.type == "cuda" else 32
+            if num_sims is not None:
+                effective_sims = max(8, min(self.max_sims, int(num_sims)))
+            else:
+                effective_sims = max(8, min(default_sims, self.max_sims))
+
+            if selected is not None:
+                chosen_action, analysis = self._run_mcts_analysis(
+                    game_before, selected, effective_sims
+                )
+                it_val = analysis.get("iteration", "?")
+                model_label = (
+                    f"AlphaZero v8 Best (Iter {it_val})"
+                    if selected.replace("\\", "/").startswith("train_v8/")
+                    else f"AlphaZero ({selected})"
+                )
+            else:
+                chosen_action, analysis = self._run_heuristic_analysis(
+                    game_before, "heuristic:standard"
+                )
+                model_label = "Heuristic Standard (4-ply)"
+
+            if self._get_active_branch() is not None or existing_an is None:
+                self._set_active_entry_analysis(analysis)
+
+            state = self.apply_branch_move(chosen_action, source="ai")
+            active_br = self._get_active_branch()
+            if active_br is not None and 1 <= self.active_branch_cursor <= len(active_br["steps"]):
+                _, m_desc, _ = active_br["steps"][self.active_branch_cursor - 1]
+                if m_desc is not None:
+                    m_desc["model_label"] = model_label
+                    m_desc["eval_win_prob"] = round(float(analysis["p1_win_prob"]), 4)
+                    state = self._serialize_current_state()
+            return state
+
+    def select_branch(
+        self,
+        branch_id: Optional[str] = None,
+        branch_cursor: Optional[int] = None,
+        mainline_cursor: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        with self.lock:
+            if not branch_id:
+                self.active_branch_id = None
+                self.active_branch_cursor = 0
+                if mainline_cursor is not None:
+                    self.cursor = max(0, min(len(self.history) - 1, int(mainline_cursor)))
+                return self._serialize_current_state()
+
+            br = self._find_branch(branch_id)
+            if br is None:
+                self.active_branch_id = None
+                self.active_branch_cursor = 0
+                return self._serialize_current_state()
+
+            if branch_cursor is not None and int(branch_cursor) <= 0:
+                self.active_branch_id = None
+                self.active_branch_cursor = 0
+                self.cursor = max(0, min(len(self.history) - 1, int(br["anchor_ply"])))
+                return self._serialize_current_state()
+
+            target_c = len(br["steps"]) if branch_cursor is None else int(branch_cursor)
+            self.active_branch_id = br["id"]
+            self.active_branch_cursor = max(1, min(len(br["steps"]), target_c))
+            self.cursor = max(0, min(len(self.history) - 1, int(br["anchor_ply"])))
+            return self._serialize_current_state()
+
+    def delete_branch(self, branch_id: Optional[str] = None) -> Dict[str, Any]:
+        with self.lock:
+            if not branch_id:
+                self._clear_analysis_branches()
+                return self._serialize_current_state()
+
+            removed = self._find_branch(branch_id)
+            if removed is not None:
+                self.analysis_branches = [b for b in self.analysis_branches if b["id"] != branch_id]
+                if self.active_branch_id == branch_id:
+                    self.active_branch_id = None
+                    self.active_branch_cursor = 0
+                    self.cursor = max(0, min(len(self.history) - 1, int(removed["anchor_ply"])))
             return self._serialize_current_state()
 
     def start_simulation(self) -> Dict[str, Any]:
         with self.lock:
             if self.is_simulating:
                 return self._serialize_current_state()
+            self.active_branch_id = None
+            self.active_branch_cursor = 0
             self.check_timeout()
             rem_snap = list(self.clock_remaining_ms)
             if (
@@ -1719,6 +2002,7 @@ class VisualizerSession:
                 self.clock_turn_started_mono = None
                 self.game_review_cache = None
                 self.game_review_cache_key = None
+                self._clear_analysis_branches()
                 cur_game = self.history[self.cursor][0]
                 if cur_game.done:
                     self._check_and_record_match(cur_game)
@@ -1847,6 +2131,7 @@ class VisualizerSession:
                 self.last_elo_update = None
                 self.game_review_cache = None
                 self.game_review_cache_key = None
+                self._clear_analysis_branches()
                 self._reset_clock(time_control=TIME_CONTROL_PRESETS["unlimited"])
                 state = self._serialize_current_state()
                 state["import_info"] = {
@@ -1937,6 +2222,7 @@ class VisualizerSession:
             self.match_recorded = True
             self.game_review_cache = None
             self.game_review_cache_key = None
+            self._clear_analysis_branches()
             self._reset_clock(time_control=TIME_CONTROL_PRESETS["unlimited"])
 
             state = self._serialize_current_state()
@@ -2617,7 +2903,7 @@ class VisualizerSession:
         self, ckpt_name: Optional[str] = None, num_sims: Optional[int] = None
     ) -> Dict[str, Any]:
         with self.lock:
-            game, move_rec, _ = self.history[self.cursor]
+            game, move_rec, _ = self._get_active_entry()
             if game.done:
                 return self._serialize_current_state()
 
@@ -2643,7 +2929,7 @@ class VisualizerSession:
                 effective_sims = max(1, min(self.max_sims, int(sims if num_sims is not None else preset_sims)))
                 _, analysis = self._run_mcts_analysis(game, base_id, effective_sims)
 
-            self.history[self.cursor] = (game, move_rec, analysis)
+            self._set_active_entry_analysis(analysis)
             return self._serialize_current_state()
 
     def compute_board_analytics(
@@ -2658,7 +2944,7 @@ class VisualizerSession:
             plus move policy landing priors.
         """
         with self.lock:
-            game = self.history[self.cursor][0]
+            game = self._get_active_entry()[0]
             terrain = game.terrain
             x_static_p1, _ = encode_both_static_tensors(terrain)
 
@@ -2959,7 +3245,9 @@ class VisualizerSession:
     def _serialize_current_state(self) -> Dict[str, Any]:
         with self.lock:
             self.check_timeout()
-            game, last_move, analysis = self.history[self.cursor]
+            game, last_move, analysis = self._get_active_entry()
+            active_br = self._get_active_branch()
+            latest_main = self.history[-1][0]
             inspector = compute_detailed_ui_inspector(game)
 
             all_pieces: List[List[Dict[str, Any]]] = [[], []]
@@ -2983,10 +3271,28 @@ class VisualizerSession:
                 item[1] for item in self.history[1:] if item[1] is not None
             ]
             clock_snap = self.get_clock_snapshot()
+            branch_payload = {
+                "active": bool(active_br is not None),
+                "active_branch_id": active_br["id"] if active_br is not None else None,
+                "anchor_ply": int(active_br["anchor_ply"]) if active_br is not None else None,
+                "branch_cursor": int(self.active_branch_cursor) if active_br is not None else 0,
+                "branch_max_cursor": len(active_br["steps"]) if active_br is not None else 0,
+                "branches": [
+                    {
+                        "id": b["id"],
+                        "anchor_ply": int(b["anchor_ply"]),
+                        "moves": [dict(step[1]) for step in b["steps"] if step[1] is not None],
+                    }
+                    for b in self.analysis_branches
+                ],
+            }
 
             return {
                 "match_id": self.match_session_id,
                 "match_done": self.is_match_finished,
+                "match_winner": int(latest_main.winner) if latest_main.done and latest_main.winner is not None else None,
+                "match_termination_reason": latest_main.termination_reason if latest_main.done else "",
+                "match_scores": [int(latest_main.scores[0]), int(latest_main.scores[1])],
                 "cursor": self.cursor,
                 "max_cursor": len(self.history) - 1,
                 "ply_count": int(game.ply_count),
@@ -3003,6 +3309,7 @@ class VisualizerSession:
                 "last_move": last_move,
                 "analysis": analysis,
                 "move_log": move_log,
+                "branch": branch_payload,
                 "clock": clock_snap,
                 "time_control_presets": TIME_CONTROL_PRESETS_LIST,
                 "has_game_review": bool(
@@ -3227,6 +3534,39 @@ class VisualizerHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json(state)
                 return
 
+            if parsed.path == "/api/branch/move":
+                state = SESSION.apply_branch_move(
+                    action=int(body["action"]),
+                    source=str(body.get("source", "user")),
+                    anchor_ply=body.get("anchor_ply"),
+                    branch_id=body.get("branch_id"),
+                    branch_cursor=body.get("branch_cursor"),
+                )
+                self._send_json(state)
+                return
+
+            if parsed.path == "/api/branch/ai_move":
+                state = SESSION.step_branch_ai_move(
+                    ckpt_name=body.get("checkpoint"),
+                    num_sims=body.get("num_sims"),
+                )
+                self._send_json(state)
+                return
+
+            if parsed.path == "/api/branch/select":
+                state = SESSION.select_branch(
+                    branch_id=body.get("branch_id"),
+                    branch_cursor=body.get("branch_cursor"),
+                    mainline_cursor=body.get("mainline_cursor"),
+                )
+                self._send_json(state)
+                return
+
+            if parsed.path == "/api/branch/delete":
+                state = SESSION.delete_branch(branch_id=body.get("branch_id"))
+                self._send_json(state)
+                return
+
             if parsed.path == "/api/simulation/start":
                 state = SESSION.start_simulation()
                 self._send_json(state)
@@ -3247,7 +3587,7 @@ class VisualizerHTTPHandler(BaseHTTPRequestHandler):
                 p = int(body.get("player", 0))
                 idx = int(body.get("piece_idx", 0))
                 with SESSION.lock:
-                    game = SESSION.history[SESSION.cursor][0]
+                    game = SESSION._get_active_entry()[0]
                     r0 = int(game.pos[p, idx, 0])
                     c0 = int(game.pos[p, idx, 1])
                     path_info = compute_piece_finish_path(game.terrain, p, idx, r0, c0)

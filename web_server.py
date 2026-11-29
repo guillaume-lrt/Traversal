@@ -227,6 +227,7 @@ class RoomManager:
             shared_model_cache=self.shared_model_cache,
             shared_cache_lock=self.shared_cache_lock,
             max_sims=self.max_sims,
+            auto_new_game=False,
         )
         p1_default = "human"
         p2_default = "human" if norm_mode == "friend" else get_default_online_bot_id(self.checkpoint_dir)
@@ -901,6 +902,96 @@ def create_app(
         tok = _extract_token(x_client_token, token, body)
         cursor = int(body.get("cursor", 0))
         raw_state = await asyncio.to_thread(room.session.jump_to_ply, cursor)
+        return manager.serialize_for_client(room, tok, precomputed_state=raw_state)
+
+    @app.post("/api/rooms/{room_id}/branch/move")
+    async def api_room_branch_move(
+        room_id: str,
+        request: Request,
+        x_client_token: Optional[str] = Header(default=None),
+        token: Optional[str] = Query(default=None),
+    ):
+        room = _require_room(room_id)
+        body = await request.json() if (await request.body()) else {}
+        tok = _extract_token(x_client_token, token, body)
+        if room.mode == "friend" and not room.session.is_match_finished:
+            raise HTTPException(
+                status_code=403,
+                detail="Analysis branches are locked until the 1v1 match ends",
+            )
+        try:
+            raw_state = await asyncio.to_thread(
+                room.session.apply_branch_move,
+                action=int(body["action"]),
+                source=str(body.get("source", "user")),
+                anchor_ply=body.get("anchor_ply"),
+                branch_id=body.get("branch_id"),
+                branch_cursor=body.get("branch_cursor"),
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return manager.serialize_for_client(room, tok, precomputed_state=raw_state)
+
+    @app.post("/api/rooms/{room_id}/branch/ai_move")
+    async def api_room_branch_ai_move(
+        room_id: str,
+        request: Request,
+        x_client_token: Optional[str] = Header(default=None),
+        token: Optional[str] = Query(default=None),
+    ):
+        room = _require_room(room_id)
+        body = await request.json() if (await request.body()) else {}
+        tok = _extract_token(x_client_token, token, body)
+        if room.mode == "friend" and not room.session.is_match_finished:
+            raise HTTPException(
+                status_code=403,
+                detail="AI review moves are locked until the 1v1 match ends",
+            )
+        await _wait_for_warmup()
+        sem = manager.get_ai_semaphore()
+        async with sem:
+            def _run_branch_ai() -> Dict[str, Any]:
+                with room.ai_lock:
+                    return room.session.step_branch_ai_move(
+                        ckpt_name=body.get("checkpoint"),
+                        num_sims=body.get("num_sims"),
+                    )
+
+            raw_state = await asyncio.to_thread(_run_branch_ai)
+        return manager.serialize_for_client(room, tok, precomputed_state=raw_state)
+
+    @app.post("/api/rooms/{room_id}/branch/select")
+    async def api_room_branch_select(
+        room_id: str,
+        request: Request,
+        x_client_token: Optional[str] = Header(default=None),
+        token: Optional[str] = Query(default=None),
+    ):
+        room = _require_room(room_id)
+        body = await request.json() if (await request.body()) else {}
+        tok = _extract_token(x_client_token, token, body)
+        raw_state = await asyncio.to_thread(
+            room.session.select_branch,
+            branch_id=body.get("branch_id"),
+            branch_cursor=body.get("branch_cursor"),
+            mainline_cursor=body.get("mainline_cursor"),
+        )
+        return manager.serialize_for_client(room, tok, precomputed_state=raw_state)
+
+    @app.post("/api/rooms/{room_id}/branch/delete")
+    async def api_room_branch_delete(
+        room_id: str,
+        request: Request,
+        x_client_token: Optional[str] = Header(default=None),
+        token: Optional[str] = Query(default=None),
+    ):
+        room = _require_room(room_id)
+        body = await request.json() if (await request.body()) else {}
+        tok = _extract_token(x_client_token, token, body)
+        raw_state = await asyncio.to_thread(
+            room.session.delete_branch,
+            branch_id=body.get("branch_id"),
+        )
         return manager.serialize_for_client(room, tok, precomputed_state=raw_state)
 
     @app.post("/api/rooms/{room_id}/simulation/start")

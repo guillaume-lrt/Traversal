@@ -425,6 +425,10 @@ function resolveApiEndpoint(endpoint) {
     "/api/elo/player_name": `/api/rooms/${activeRoomId}/player_name`,
     "/api/time_control": `/api/rooms/${activeRoomId}/time_control`,
     "/api/game_review": `/api/rooms/${activeRoomId}/game_review`,
+    "/api/branch/move": `/api/rooms/${activeRoomId}/branch/move`,
+    "/api/branch/ai_move": `/api/rooms/${activeRoomId}/branch/ai_move`,
+    "/api/branch/select": `/api/rooms/${activeRoomId}/branch/select`,
+    "/api/branch/delete": `/api/rooms/${activeRoomId}/branch/delete`,
   };
   return roomMap[endpoint] || endpoint;
 }
@@ -796,8 +800,13 @@ function setBusy(flag) {
   document.getElementById("newGameBtn").disabled = flag;
   const matchDone = Boolean(appState && (appState.match_done || appState.done));
   const isFriendLive = Boolean(appState && appState.room && appState.room.mode === "friend" && !matchDone);
+  const inReviewBranch = shouldMoveIntoAnalysisBranch();
   document.getElementById("analyzeBtn").disabled = flag || isFriendLive || Boolean(appState && appState.done);
-  document.getElementById("stepAiBtn").disabled = flag || isFriendLive || Boolean(appState && appState.done);
+  const stepBtn = document.getElementById("stepAiBtn");
+  if (stepBtn) {
+    stepBtn.disabled = flag || isFriendLive || Boolean(appState && appState.done);
+    stepBtn.textContent = inReviewBranch ? "AI Reply (Branch)" : "Play AI Move";
+  }
   const revBtn = document.getElementById("gameReviewBtn");
   if (revBtn) {
     revBtn.disabled = flag || gameReviewLoading || isFriendLive || !appState || appState.max_cursor < 1;
@@ -1082,8 +1091,24 @@ function isFriendMode() {
   return Boolean(appState && appState.room && appState.room.mode === "friend");
 }
 
+function isInAnalysisBranch() {
+  return Boolean(appState && appState.branch && appState.branch.active);
+}
+
+function shouldMoveIntoAnalysisBranch() {
+  if (!appState) return false;
+  if (appState.simulation_mode && appState.simulation_mode.active) return false;
+  if (isInAnalysisBranch()) return true;
+  if (appState.match_done || appState.done) return true;
+  if (gameReviewData && gameReviewMatchId === appState.match_id) return true;
+  if (appState.cursor < appState.max_cursor) return true;
+  return false;
+}
+
 function canLocalUserActInRoom() {
   if (!appState || appState.done) return false;
+  if (isInAnalysisBranch()) return true;
+  if (isFriendMode() && appState.match_done) return true;
   if (!isFriendMode()) return true;
   return appState.room.seat === appState.current_player;
 }
@@ -1100,7 +1125,7 @@ function scheduleAiIfNeeded() {
     return;
   }
 
-  if (appState.simulation_mode && appState.simulation_mode.active) {
+  if ((appState.simulation_mode && appState.simulation_mode.active) || isInAnalysisBranch()) {
     return;
   }
 
@@ -1159,8 +1184,87 @@ function toggleAutoPlay(forceState) {
   }
 }
 
+async function executeBranchMove(action, source = "user", opts = {}) {
+  if (isBusy || !appState) return;
+  reviewHighlightBestMove = null;
+  try {
+    setBusy(true);
+    const payload = { action, source, ...opts };
+    const nextState = await apiPost("/api/branch/move", payload);
+    appState = nextState;
+    playChessMoveSound(appState.last_move);
+    autoSelectDefaultPiece();
+    renderAll();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    setBusy(false);
+    renderAll();
+  }
+}
+
+async function triggerBranchAiMove() {
+  if (isBusy || !appState || appState.done) return;
+  reviewHighlightBestMove = null;
+  try {
+    setBusy(true);
+    renderStatusBanner();
+    const nextState = await apiPost("/api/branch/ai_move", {});
+    appState = nextState;
+    playChessMoveSound(appState.last_move);
+    autoSelectDefaultPiece();
+    renderAll();
+  } catch (err) {
+    alert("Branch AI move failed: " + err.message);
+  } finally {
+    setBusy(false);
+    renderAll();
+  }
+}
+
+async function selectAnalysisBranch(branchId, branchCursor = null, mainlineCursor = null) {
+  if (isBusy || isScrubbing || !appState) return;
+  toggleAutoPlay(false);
+  reviewHighlightBestMove = null;
+  isScrubbing = true;
+  try {
+    appState = await apiPost("/api/branch/select", {
+      branch_id: branchId,
+      branch_cursor: branchCursor,
+      mainline_cursor: mainlineCursor,
+    });
+    autoSelectDefaultPiece();
+    renderAll();
+  } catch (err) {
+    console.error(err);
+  } finally {
+    isScrubbing = false;
+  }
+}
+
+async function deleteAnalysisBranch(branchId = null) {
+  if (isBusy || isScrubbing || !appState) return;
+  toggleAutoPlay(false);
+  reviewHighlightBestMove = null;
+  isScrubbing = true;
+  try {
+    appState = await apiPost("/api/branch/delete", { branch_id: branchId });
+    autoSelectDefaultPiece();
+    renderAll();
+  } catch (err) {
+    console.error(err);
+  } finally {
+    isScrubbing = false;
+  }
+}
+
 async function triggerAiMove() {
-  if (isBusy || !appState || appState.done || isFriendMode()) return;
+  if (isBusy || !appState || appState.done) return;
+  if (shouldMoveIntoAnalysisBranch()) {
+    await triggerBranchAiMove();
+    return;
+  }
+  if (isFriendMode()) return;
   reviewHighlightBestMove = null;
   try {
     setBusy(true);
@@ -1177,7 +1281,12 @@ async function triggerAiMove() {
 }
 
 async function executeHumanAction(action) {
-  if (isBusy || !appState || appState.done || !canLocalUserActInRoom()) return;
+  if (isBusy || !appState || appState.done) return;
+  if (shouldMoveIntoAnalysisBranch()) {
+    await executeBranchMove(action, "user");
+    return;
+  }
+  if (!canLocalUserActInRoom()) return;
   reviewHighlightBestMove = null;
   try {
     setBusy(true);
@@ -1214,6 +1323,9 @@ function renderFriendRoomBanner() {
   const simBtn = document.getElementById("toggleSimulationBtn");
   const analViewBtn = document.getElementById("viewModeAnalyticsBtn");
 
+  const stepBtn = document.getElementById("stepAiBtn");
+  const inReviewBranch = shouldMoveIntoAnalysisBranch();
+
   if (!appState || !isFriendMode()) {
     if (banner) banner.style.display = "none";
     [p1Sel, p2Sel, p1Sims, p2Sims, swapSidesBtn].forEach((el) => {
@@ -1222,6 +1334,10 @@ function renderFriendRoomBanner() {
     if (simBtn) simBtn.disabled = false;
     if (analViewBtn) analViewBtn.disabled = false;
     if (analyzeBtn) analyzeBtn.disabled = isBusy || Boolean(appState && appState.done);
+    if (stepBtn) {
+      stepBtn.disabled = isBusy || Boolean(appState && appState.done);
+      stepBtn.textContent = inReviewBranch ? "AI Reply (Branch)" : "Play AI Move";
+    }
     if (reviewBtn) reviewBtn.disabled = isBusy || gameReviewLoading || !appState || appState.max_cursor < 1;
     return;
   }
@@ -1273,9 +1389,32 @@ function renderFriendRoomBanner() {
   const matchDone = Boolean(appState.match_done || appState.done);
   const lockPostGameTools = !matchDone;
   if (analyzeBtn) analyzeBtn.disabled = isBusy || appState.done || lockPostGameTools;
+  if (stepBtn) {
+    stepBtn.disabled = isBusy || appState.done || lockPostGameTools;
+    stepBtn.textContent = inReviewBranch ? "AI Reply (Branch)" : "Play AI Move";
+  }
   if (reviewBtn) reviewBtn.disabled = isBusy || gameReviewLoading || lockPostGameTools || appState.max_cursor < 1;
   if (simBtn) simBtn.disabled = lockPostGameTools;
   if (analViewBtn) analViewBtn.disabled = lockPostGameTools;
+}
+
+function renderAnalysisBranchBanner() {
+  const banner = document.getElementById("analysisBranchBanner");
+  if (!banner) return;
+  const br = appState && appState.branch;
+  if (br && br.active) {
+    banner.style.display = "flex";
+    const anchorEl = document.getElementById("branchAnchorPly");
+    const countEl = document.getElementById("branchMovesCount");
+    const aiBtn = document.getElementById("branchAiMoveBtn");
+    const anaBtn = document.getElementById("branchAnalyzeBtn");
+    if (anchorEl) anchorEl.textContent = String(br.anchor_ply !== null ? br.anchor_ply : 0);
+    if (countEl) countEl.textContent = String(br.branch_cursor || 0);
+    if (aiBtn) aiBtn.disabled = isBusy || Boolean(appState.done);
+    if (anaBtn) anaBtn.disabled = isBusy || Boolean(appState.done);
+  } else {
+    banner.style.display = "none";
+  }
 }
 
 function renderAll() {
@@ -1284,6 +1423,7 @@ function renderAll() {
   renderClockDisplays();
   renderStatusBanner();
   renderSimulationBanner();
+  renderAnalysisBranchBanner();
   renderPlayerCards();
   renderSelectedPiecePanel();
   renderHoverInspector();
@@ -1351,18 +1491,21 @@ function renderStatusBanner() {
     };
     const rText = reasonMap[appState.termination_reason] || appState.termination_reason || "";
     const pNames = getPlayerDisplayNames();
+    const branchPrefix = isInAnalysisBranch()
+      ? `<span class="badge" style="border-color:var(--accent-secondary); color:var(--accent-secondary); margin-right:5px;">Branch Ended</span>`
+      : "";
     if (appState.winner === 0) {
-      dot.style.background = "var(--p1-color)";
-      txt.innerHTML = `<span style="color:var(--p1-color); font-weight:700;">${escapeHtml(pNames[0])} Wins</span> — ${escapeHtml(rText)}`;
+      dot.style.background = isInAnalysisBranch() ? "var(--accent-secondary)" : "var(--p1-color)";
+      txt.innerHTML = `${branchPrefix}<span style="color:var(--p1-color); font-weight:700;">${escapeHtml(pNames[0])} Wins</span> — ${escapeHtml(rText)}`;
     } else if (appState.winner === 1) {
-      dot.style.background = "var(--p2-color)";
-      txt.innerHTML = `<span style="color:var(--p2-color); font-weight:700;">${escapeHtml(pNames[1])} Wins</span> — ${escapeHtml(rText)}`;
+      dot.style.background = isInAnalysisBranch() ? "var(--accent-secondary)" : "var(--p2-color)";
+      txt.innerHTML = `${branchPrefix}<span style="color:var(--p2-color); font-weight:700;">${escapeHtml(pNames[1])} Wins</span> — ${escapeHtml(rText)}`;
     } else {
-      dot.style.background = "var(--accent-gold)";
-      txt.innerHTML = `<span style="color:var(--accent-gold); font-weight:700;">Draw Game</span> — ${escapeHtml(rText)}`;
+      dot.style.background = isInAnalysisBranch() ? "var(--accent-secondary)" : "var(--accent-gold)";
+      txt.innerHTML = `${branchPrefix}<span style="color:var(--accent-gold); font-weight:700;">Draw Game</span> — ${escapeHtml(rText)}`;
     }
 
-    if (alertBanner && appState.elo && appState.elo.last_update) {
+    if (alertBanner && !isInAnalysisBranch() && appState.elo && appState.elo.last_update) {
       const up = appState.elo.last_update;
       const d1Sign = up.p1_delta >= 0 ? `+${up.p1_delta.toFixed(1)}` : `${up.p1_delta.toFixed(1)}`;
       const d2Sign = up.p2_delta >= 0 ? `+${up.p2_delta.toFixed(1)}` : `${up.p2_delta.toFixed(1)}`;
@@ -1387,8 +1530,16 @@ function renderStatusBanner() {
   const p = appState.current_player;
   const agent = p === 0 ? appState.settings.p1_agent : appState.settings.p2_agent;
   const isSim = appState.simulation_mode && appState.simulation_mode.active;
-  dot.style.background = p === 0 ? "var(--p1-color)" : "var(--p2-color)";
-  if (isFriendMode()) {
+  dot.style.background = isInAnalysisBranch()
+    ? "var(--accent-secondary)"
+    : (p === 0 ? "var(--p1-color)" : "var(--p2-color)");
+  if (isInAnalysisBranch()) {
+    const br = appState.branch;
+    const names = getPlayerDisplayNames();
+    txt.innerHTML = `<strong style="color:var(--accent-secondary);">Analysis Branch</strong> <span class="muted-hint">(from Ply #${br.anchor_ply}, +${br.branch_cursor})</span> — <strong style="color:${p === 0 ? "var(--p1-color)" : "var(--p2-color)"};">${escapeHtml(names[p])}</strong> to move`;
+  } else if (appState.match_done) {
+    txt.innerHTML = `<strong>Game Replay &middot; Ply ${appState.cursor} / ${appState.max_cursor}</strong> <span class="muted-hint">— Move a piece or click AI Reply to test a branch</span>`;
+  } else if (isFriendMode()) {
     const r = appState.room;
     if (r.seat === p) {
       txt.innerHTML = `<strong style="color:${p === 0 ? "var(--p1-color)" : "var(--p2-color)"};">Your Turn (Player ${p + 1})</strong> — Select a piece and move`;
@@ -1820,7 +1971,7 @@ function renderAnalysisPanel() {
       drawBoard();
     });
     tr.addEventListener("click", () => {
-      if (!appState.done && appState.cursor === appState.max_cursor) {
+      if (!appState.done && (shouldMoveIntoAnalysisBranch() || (appState.cursor === appState.max_cursor && canLocalUserActInRoom()))) {
         executeHumanAction(cand.action);
       }
     });
@@ -1839,8 +1990,95 @@ function renderMoveLog() {
       ? gameReviewData.curve
       : null;
 
+  const brState = appState.branch || {};
+  const branchesList = Array.isArray(brState.branches) ? brState.branches : [];
+  const inBranch = Boolean(brState.active);
+
+  const modeBadge = document.getElementById("replayModeBadge");
+  if (modeBadge) {
+    modeBadge.classList.toggle("in-branch", inBranch);
+    modeBadge.textContent = inBranch
+      ? `Branch (+${brState.branch_cursor}/${brState.branch_max_cursor})`
+      : `Mainline (${appState.max_cursor}p)`;
+  }
+
+  const clearBrBtn = document.getElementById("clearBranchesBtn");
+  if (clearBrBtn) {
+    clearBrBtn.style.display = branchesList.length > 0 ? "inline-flex" : "none";
+  }
+
+  const branchesByAnchor = new Map();
+  branchesList.forEach((b) => {
+    const k = b.anchor_ply;
+    if (!branchesByAnchor.has(k)) branchesByAnchor.set(k, []);
+    branchesByAnchor.get(k).push(b);
+  });
+
+  const appendBranchesForAnchor = (anchorPly) => {
+    const list = branchesByAnchor.get(anchorPly);
+    if (!list || list.length === 0) return;
+
+    list.forEach((b, bIdx) => {
+      const grp = document.createElement("div");
+      grp.className = "branch-group";
+
+      const hdr = document.createElement("div");
+      hdr.className = "branch-group-header";
+      const titleSpan = document.createElement("span");
+      titleSpan.textContent = `Branch ${bIdx + 1} from #${anchorPly} (${b.moves.length} ${b.moves.length === 1 ? "move" : "moves"})`;
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "branch-del-btn";
+      delBtn.title = "Delete this analysis branch";
+      delBtn.innerHTML = "&times;";
+      delBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        deleteAnalysisBranch(b.id);
+      });
+      hdr.appendChild(titleSpan);
+      hdr.appendChild(delBtn);
+      grp.appendChild(hdr);
+
+      b.moves.forEach((bm, mIdx) => {
+        const stepCursor = mIdx + 1;
+        const isStepActive = inBranch && brState.active_branch_id === b.id && brState.branch_cursor === stepCursor;
+        const row = document.createElement("div");
+        row.className = "branch-entry" + (isStepActive ? " active-branch-ply" : "");
+        const pColor = bm.player === 0 ? "var(--p1-color)" : "var(--p2-color)";
+
+        let srcClass = "src-user";
+        let srcLabel = "You";
+        if (bm.source === "ai") {
+          srcClass = "src-ai";
+          srcLabel = "AI";
+        } else if (bm.source === "ai_best") {
+          srcClass = "src-ai-best";
+          srcLabel = "AI Best";
+        }
+
+        const evalTxt =
+          typeof bm.eval_win_prob === "number"
+            ? `<span class="muted-hint tabular" style="font-size:10px;">${(bm.eval_win_prob * 100).toFixed(0)}%</span>`
+            : "";
+
+        row.innerHTML = `
+          <span><strong style="color:${pColor};">+${stepCursor}</strong> ${escapeHtml(bm.short_text || bm.text)}</span>
+          <span class="log-review-tag">${evalTxt}<span class="branch-src-pill ${srcClass}">${srcLabel}</span></span>
+        `;
+        row.addEventListener("click", () => selectAnalysisBranch(b.id, stepCursor));
+        grp.appendChild(row);
+      });
+
+      logEl.appendChild(grp);
+    });
+  };
+
   const startDiv = document.createElement("div");
-  startDiv.className = "log-entry" + (appState.cursor === 0 ? " active-ply" : "");
+  const isStartActive = !inBranch && appState.cursor === 0;
+  startDiv.className =
+    "log-entry" +
+    (isStartActive ? " active-ply" : "") +
+    (branchesByAnchor.has(0) ? " branch-anchor-ply" : "");
   startDiv.innerHTML = `<span>0. Initial Board Setup</span>`;
   startDiv.onclick = async () => {
     toggleAutoPlay(false);
@@ -1850,11 +2088,16 @@ function renderMoveLog() {
     renderAll();
   };
   logEl.appendChild(startDiv);
+  appendBranchesForAnchor(0);
 
   appState.move_log.forEach((m, idx) => {
     const curIdx = idx + 1;
     const div = document.createElement("div");
-    div.className = "log-entry" + (appState.cursor === curIdx ? " active-ply" : "");
+    const isMainActive = !inBranch && appState.cursor === curIdx;
+    div.className =
+      "log-entry" +
+      (isMainActive ? " active-ply" : "") +
+      (branchesByAnchor.has(curIdx) ? " branch-anchor-ply" : "");
     const pColor = m.player === 0 ? "var(--p1-color)" : "var(--p2-color)";
     let revTagHtml = "";
     const pt = activeReview && activeReview[curIdx] ? activeReview[curIdx] : null;
@@ -1875,9 +2118,17 @@ function renderMoveLog() {
       renderAll();
     };
     logEl.appendChild(div);
+    appendBranchesForAnchor(curIdx);
   });
 
-  logEl.scrollTop = logEl.scrollHeight;
+  if (!inBranch) {
+    logEl.scrollTop = logEl.scrollHeight;
+  } else {
+    const activeEl = logEl.querySelector(".active-branch-ply");
+    if (activeEl && activeEl.scrollIntoView) {
+      activeEl.scrollIntoView({ block: "nearest" });
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -5042,7 +5293,8 @@ document.querySelectorAll(".compass-btn").forEach((btn) => {
 let isScrubbing = false;
 
 async function jumpToStart() {
-  if (isBusy || isScrubbing || !appState || appState.cursor <= 0) return;
+  if (isBusy || isScrubbing || !appState) return;
+  if (!isInAnalysisBranch() && appState.cursor <= 0) return;
   toggleAutoPlay(false);
   reviewHighlightBestMove = null;
   isScrubbing = true;
@@ -5058,7 +5310,8 @@ async function jumpToStart() {
 }
 
 async function jumpToEnd() {
-  if (isBusy || isScrubbing || !appState || appState.cursor >= appState.max_cursor) return;
+  if (isBusy || isScrubbing || !appState) return;
+  if (!isInAnalysisBranch() && appState.cursor >= appState.max_cursor) return;
   toggleAutoPlay(false);
   reviewHighlightBestMove = null;
   isScrubbing = true;
@@ -5075,7 +5328,13 @@ async function jumpToEnd() {
 }
 
 async function stepTimelineBackward() {
-  if (isBusy || isScrubbing || !appState || appState.cursor <= 0) return;
+  if (isBusy || isScrubbing || !appState) return;
+  if (isInAnalysisBranch()) {
+    const br = appState.branch;
+    await selectAnalysisBranch(br.active_branch_id, br.branch_cursor - 1);
+    return;
+  }
+  if (appState.cursor <= 0) return;
   toggleAutoPlay(false);
   reviewHighlightBestMove = null;
   isScrubbing = true;
@@ -5094,6 +5353,13 @@ async function stepTimelineForward() {
   if (isBusy || isScrubbing || !appState) return;
   toggleAutoPlay(false);
   reviewHighlightBestMove = null;
+  if (isInAnalysisBranch()) {
+    const br = appState.branch;
+    if (br.branch_cursor < br.branch_max_cursor) {
+      await selectAnalysisBranch(br.active_branch_id, br.branch_cursor + 1);
+    }
+    return;
+  }
   if (appState.cursor < appState.max_cursor) {
     isScrubbing = true;
     try {
@@ -6925,7 +7191,7 @@ function initTimeControlModal() {
 // End-of-Game Winner Modal
 // ---------------------------------------------------------------------------
 function maybeTriggerGameOverModal() {
-  if (!appState || !appState.done) return;
+  if (!appState || !appState.done || isInAnalysisBranch()) return;
   if (appState.simulation_mode && appState.simulation_mode.active) return;
   const mid = appState.match_id || `ply_${appState.max_cursor}`;
   if (mid === lastShownGameOverMatchId) return;
@@ -6954,7 +7220,9 @@ function closeGameOverModal() {
 function renderGameOverModal() {
   if (!appState) return;
   const names = getPlayerDisplayNames();
-  const winner = appState.winner;
+  const winner = appState.match_winner !== undefined ? appState.match_winner : appState.winner;
+  const termReason = appState.match_termination_reason || appState.termination_reason;
+  const matchScores = appState.match_scores || appState.scores;
   const accent = document.getElementById("gameOverAccentBar");
   const icon = document.getElementById("gameOverIcon");
   const title = document.getElementById("gameOverTitle");
@@ -6971,7 +7239,7 @@ function renderGameOverModal() {
     timeout: "on Time (Flagged)",
   };
   if (reasonEl) {
-    reasonEl.textContent = reasonMap[appState.termination_reason] || appState.termination_reason || "";
+    reasonEl.textContent = reasonMap[termReason] || termReason || "";
   }
 
   if (accent) {
@@ -7042,8 +7310,8 @@ function renderGameOverModal() {
 
   if (p1Name) p1Name.textContent = names[0];
   if (p2Name) p2Name.textContent = names[1];
-  if (p1Score) p1Score.textContent = `${appState.scores[0]} pts`;
-  if (p2Score) p2Score.textContent = `${appState.scores[1]} pts`;
+  if (p1Score) p1Score.textContent = `${matchScores[0]} pts`;
+  if (p2Score) p2Score.textContent = `${matchScores[1]} pts`;
   if (p1Meta) p1Meta.textContent = `${countFin(0)} finished${clkSuffix(0)}`;
   if (p2Meta) p2Meta.textContent = `${countFin(1)} finished${clkSuffix(1)}`;
 
@@ -7191,7 +7459,7 @@ async function runGameReview() {
 async function jumpToPlyFromReview(targetPly) {
   if (!appState || isBusy || isScrubbing) return;
   const clamped = Math.max(0, Math.min(appState.max_cursor, Math.round(targetPly)));
-  if (clamped === appState.cursor) return;
+  if (!isInAnalysisBranch() && clamped === appState.cursor) return;
   toggleAutoPlay(false);
   reviewHighlightBestMove = null;
   isScrubbing = true;
@@ -7398,21 +7666,30 @@ function drawWinCurveCanvas() {
   const curPly = appState ? clamp(appState.cursor, 0, curve.length - 1) : 0;
   if (pts[curPly]) {
     const cp = pts[curPly];
+    const inBr = isInAnalysisBranch();
+    const headCol = inBr ? "#a899d6" : "#d4a348";
     c2.save();
-    c2.strokeStyle = "#d4a348";
+    c2.strokeStyle = headCol;
     c2.lineWidth = 1.5;
+    if (inBr) c2.setLineDash([3, 2]);
     c2.beginPath();
     c2.moveTo(cp.x, padT);
     c2.lineTo(cp.x, padT + plotH);
     c2.stroke();
+    c2.setLineDash([]);
 
     c2.beginPath();
     c2.arc(cp.x, cp.y, 4.5, 0, Math.PI * 2);
-    c2.fillStyle = "#d4a348";
+    c2.fillStyle = headCol;
     c2.fill();
     c2.strokeStyle = "#161614";
     c2.lineWidth = 1.5;
     c2.stroke();
+    if (inBr) {
+      c2.font = '700 9px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+      c2.fillStyle = "#a899d6";
+      c2.fillText(`Branch #${curPly}`, Math.min(W - 62, cp.x + 6), padT + 18);
+    }
     c2.restore();
   }
 }
@@ -7420,11 +7697,36 @@ function drawWinCurveCanvas() {
 function renderReviewMoveCoach() {
   const coach = document.getElementById("reviewMoveCoach");
   const bestBtn = document.getElementById("reviewShowBestBtn");
+  const testBestBtn = document.getElementById("reviewTestBestBtn");
   if (!coach || !gameReviewData || !appState) return;
+
+  if (isInAnalysisBranch()) {
+    const br = appState.branch;
+    const lm = appState.last_move;
+    const names = getPlayerDisplayNames();
+    const moverName = lm ? (names[lm.player] || `Player ${lm.player + 1}`) : "Analysis";
+    const an = appState.analysis;
+    const evalLine = an
+      ? `Current eval: <strong>P1 ${(an.p1_win_prob * 100).toFixed(1)}%</strong> (${escapeHtml(an.checkpoint)})`
+      : `Click <strong>Analyze</strong> or <strong>AI Reply (v8)</strong> to explore deeper.`;
+    coach.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+        <span><strong style="color:var(--accent-secondary);">Branch from #${br.anchor_ply} &middot; Step +${br.branch_cursor}</strong></span>
+        <span class="branch-src-pill ${lm && lm.source === "ai" ? "src-ai" : lm && lm.source === "ai_best" ? "src-ai-best" : "src-user"}">${lm && lm.source === "ai" ? "AI" : lm && lm.source === "ai_best" ? "AI Best" : "You"}</span>
+      </div>
+      <div style="margin-top:3px;">${lm ? `${escapeHtml(moverName)}: <strong>${escapeHtml(lm.short_text || lm.text)}</strong>` : "Analysis Variation"}</div>
+      <div class="muted-hint" style="margin-top:3px;">${evalLine}</div>
+    `;
+    if (bestBtn) bestBtn.style.display = "none";
+    if (testBestBtn) testBestBtn.style.display = "none";
+    return;
+  }
+
   const pt = gameReviewData.curve[appState.cursor];
   if (!pt) {
     coach.innerHTML = `<span class="muted-hint">Click any point on the winning curve to inspect that move.</span>`;
     if (bestBtn) bestBtn.style.display = "none";
+    if (testBestBtn) testBestBtn.style.display = "none";
     return;
   }
 
@@ -7439,6 +7741,14 @@ function renderReviewMoveCoach() {
       <div class="muted-hint" style="margin-top:3px;">Best opening move: <strong style="color:var(--accent-green);">${startBest}</strong></div>
     `;
     if (bestBtn) bestBtn.style.display = "none";
+    if (testBestBtn) {
+      if (pt.best_move) {
+        testBestBtn.style.display = "inline-flex";
+        testBestBtn.onclick = () => executeBranchMove(pt.best_move.action, "ai_best", { anchor_ply: 0 });
+      } else {
+        testBestBtn.style.display = "none";
+      }
+    }
     return;
   }
 
@@ -7478,6 +7788,17 @@ function renderReviewMoveCoach() {
       };
     } else {
       bestBtn.style.display = "none";
+    }
+  }
+  if (testBestBtn) {
+    if (hasAltBest) {
+      testBestBtn.style.display = "inline-flex";
+      testBestBtn.onclick = () =>
+        executeBranchMove(pt.best_move_before.action, "ai_best", {
+          anchor_ply: Math.max(0, pt.ply - 1),
+        });
+    } else {
+      testBestBtn.style.display = "none";
     }
   }
 }
@@ -7617,6 +7938,40 @@ function initGameReviewUi() {
   }
 }
 
+function initAnalysisBranchesUi() {
+  const aiBtn = document.getElementById("branchAiMoveBtn");
+  const anaBtn = document.getElementById("branchAnalyzeBtn");
+  const undoBtn = document.getElementById("branchUndoBtn");
+  const backBtn = document.getElementById("branchReturnMainlineBtn");
+  const delBtn = document.getElementById("branchDeleteBtn");
+  const clearBtn = document.getElementById("clearBranchesBtn");
+
+  if (aiBtn) aiBtn.addEventListener("click", triggerBranchAiMove);
+  if (anaBtn) anaBtn.addEventListener("click", runAnalyzeHint);
+  if (undoBtn) {
+    undoBtn.addEventListener("click", () => {
+      if (!isInAnalysisBranch()) return;
+      const br = appState.branch;
+      selectAnalysisBranch(br.active_branch_id, br.branch_cursor - 1);
+    });
+  }
+  if (backBtn) {
+    backBtn.addEventListener("click", () => {
+      const anchor = appState && appState.branch ? appState.branch.anchor_ply : (appState ? appState.cursor : 0);
+      selectAnalysisBranch(null, 0, anchor);
+    });
+  }
+  if (delBtn) {
+    delBtn.addEventListener("click", () => {
+      if (!isInAnalysisBranch()) return;
+      deleteAnalysisBranch(appState.branch.active_branch_id);
+    });
+  }
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => deleteAnalysisBranch(null));
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Initialization
 // ---------------------------------------------------------------------------
@@ -7626,6 +7981,7 @@ initPanelLayoutControls();
 initTimeControlModal();
 initGameOverModal();
 initGameReviewUi();
+initAnalysisBranchesUi();
 setInteractionMode("select");
 syncCameraUi();
 updateAutoOrbitButtonUi();

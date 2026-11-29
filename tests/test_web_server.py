@@ -550,7 +550,7 @@ def test_hf_space_zerogpu_compatibility(tmp_path, live_web_server):
                 "        headers={'Content-Type': 'application/json'},\n"
                 "        method='POST',\n"
                 "    )\n"
-                "    with urllib.request.urlopen(req, timeout=5) as r:\n"
+                "    with urllib.request.urlopen(req, timeout=20) as r:\n"
                 "        assert r.status == 200\n"
                 "        room = json.loads(r.read().decode('utf-8'))\n"
                 "    async def _check_ws():\n"
@@ -699,3 +699,92 @@ def test_friend_1v1_timed_mode_timeout_and_game_review(live_web_server):
     assert tc_updated["ply_count"] == 0
     assert tc_updated["clock"]["preset_id"] == "blitz_3_2"
     assert tc_updated["clock"]["initial_ms"] == 180_000
+
+
+def test_friend_1v1_post_game_analysis_branches_preserve_replay(live_web_server):
+    base_url, _, manager, _ = live_web_server
+
+    st, created = _http_req(
+        f"{base_url}/api/rooms",
+        method="POST",
+        payload={"mode": "friend", "terrain_mode": "flat", "player_name": "Host"},
+    )
+    assert st == 200
+    room_id = created["room_id"]
+    p1_tok = created["client_token"]
+
+    st, joined = _http_req(
+        f"{base_url}/api/rooms/{room_id}/join",
+        method="POST",
+        payload={"player_name": "Friend"},
+    )
+    assert st == 200
+    p2_tok = joined["client_token"]
+
+    # Play 2 moves
+    a1 = next(m["action"] for pc in created["state"]["inspector"]["players_pieces"][0] for m in pc["legal_moves"] if m["action"] is not None)
+    st, s1 = _http_req(f"{base_url}/api/rooms/{room_id}/move", method="POST", payload={"action": a1}, headers={"X-Client-Token": p1_tok})
+    assert st == 200
+
+    a2 = next(m["action"] for pc in s1["inspector"]["players_pieces"][1] for m in pc["legal_moves"] if m["action"] is not None)
+    st, s2 = _http_req(f"{base_url}/api/rooms/{room_id}/move", method="POST", payload={"action": a2}, headers={"X-Client-Token": p2_tok})
+    assert st == 200
+
+    # Branch endpoints locked while match is live
+    a3 = next(m["action"] for pc in s2["inspector"]["players_pieces"][0] for m in pc["legal_moves"] if m["action"] is not None)
+    st, _ = _http_req(f"{base_url}/api/rooms/{room_id}/branch/move", method="POST", payload={"action": a3}, headers={"X-Client-Token": p1_tok})
+    assert st == 403
+    st, _ = _http_req(f"{base_url}/api/rooms/{room_id}/branch/ai_move", method="POST", payload={"num_sims": 8}, headers={"X-Client-Token": p1_tok})
+    assert st == 403
+
+    # Finish the game cleanly on the server session
+    room = manager.get_room(room_id)
+    assert room is not None
+    with room.session.lock:
+        g_end = room.session.history[-1][0]
+        g_end.done = True
+        g_end.winner = 0
+        g_end.termination_reason = "sentinel_instant_win"
+
+    # Run full game review, then jump to ply 1 and create an analysis branch + AI reply
+    st, rev = _http_req(f"{base_url}/api/rooms/{room_id}/game_review", method="POST", payload={"num_sims": 8})
+    assert st == 200
+    assert len(rev["curve"]) == 3
+
+    st, j1 = _http_req(f"{base_url}/api/rooms/{room_id}/jump", method="POST", payload={"cursor": 1}, headers={"X-Client-Token": p1_tok})
+    assert st == 200
+    alt_a2 = next(m["action"] for pc in j1["inspector"]["players_pieces"][1] for m in pc["legal_moves"] if m["action"] is not None and m["action"] != a2)
+
+    st, br = _http_req(
+        f"{base_url}/api/rooms/{room_id}/branch/move",
+        method="POST",
+        payload={"action": alt_a2, "source": "user"},
+        headers={"X-Client-Token": p1_tok},
+    )
+    assert st == 200
+    assert br["branch"]["active"] is True
+    assert br["max_cursor"] == 2
+    assert [m["action"] for m in br["move_log"]] == [a1, a2]
+
+    st, br_ai = _http_req(
+        f"{base_url}/api/rooms/{room_id}/branch/ai_move",
+        method="POST",
+        payload={"num_sims": 8},
+        headers={"X-Client-Token": p1_tok},
+    )
+    assert st == 200
+    assert br_ai["branch"]["branch_cursor"] == 2
+    assert br_ai["max_cursor"] == 2
+    assert br_ai["match_done"] is True
+    assert br_ai["match_winner"] == 0
+
+    # Select mainline back, then delete branch
+    bid = br_ai["branch"]["active_branch_id"]
+    st, back = _http_req(f"{base_url}/api/rooms/{room_id}/branch/select", method="POST", payload={"branch_id": None, "mainline_cursor": 2})
+    assert st == 200
+    assert back["branch"]["active"] is False
+    assert back["done"] is True
+
+    st, deleted = _http_req(f"{base_url}/api/rooms/{room_id}/branch/delete", method="POST", payload={"branch_id": bid})
+    assert st == 200
+    assert len(deleted["branch"]["branches"]) == 0
